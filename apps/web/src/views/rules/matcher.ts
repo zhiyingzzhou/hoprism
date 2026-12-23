@@ -187,81 +187,137 @@ const maxRegexPatternLength = 512;
 const nestedQuantifierPattern =
   /(?:[+*]|\{\d+,?\d*\})[^)]*(?:\)[+*?]|\)\{\d+,?\d*\})|\([^)]*(?:[+*]|\{\d+,?\d*\})[^)]*\)[+*?{]/;
 
-function safeRegexMatch(pattern: string, input: string): boolean {
-  if (!pattern || pattern.length > maxRegexPatternLength) return false;
-  if (nestedQuantifierPattern.test(pattern)) return false;
+function compileSafeRegex(pattern: string): RE2JS | null {
+  if (!pattern || pattern.length > maxRegexPatternLength) return null;
+  if (nestedQuantifierPattern.test(pattern)) return null;
   try {
-    return RE2JS.compile(pattern, RE2JS.CASE_INSENSITIVE).test(input);
+    return RE2JS.compile(pattern, RE2JS.CASE_INSENSITIVE);
   } catch {
-    return false;
+    return null;
   }
 }
 
-function evalHonkPredicate(name: string, argsRaw: string, query: MatchQuery): EvalVerdict {
-  const fn = name.toLowerCase();
-  const args = splitArgs(argsRaw);
-  const domain = query.domain?.trim().toLowerCase() ?? "";
-  const ip = query.ip?.trim() ?? "";
-  const srcIP = query.srcIP?.trim() ?? "";
-  const process = query.process?.trim().toLowerCase() ?? "";
-  const network = query.network?.toLowerCase() ?? "";
+function safeRegexMatch(pattern: string, input: string): boolean {
+  const compiled = compileSafeRegex(pattern);
+  return compiled ? compiled.test(input) : false;
+}
 
-  switch (fn) {
-    case "dip":
-    case "sip": {
-      const target = fn === "dip" ? ip : srcIP;
-      let sawExternal = false;
-      for (const arg of args) {
-        if (/^geoip:/i.test(arg)) {
-          sawExternal = true;
-          continue;
-        }
-        if (matchIPOrCIDR(target, arg)) return "match";
+type CIDR4 = { addr: number; prefix: number };
+type CIDR6 = { addr: bigint; prefix: number };
+
+function parseCIDR4(cidr: string): CIDR4 | null {
+  const [netRaw, prefixRaw] = cidr.trim().split("/");
+  if (!netRaw || !prefixRaw || !/^\d+$/.test(prefixRaw)) return null;
+  const prefix = Number(prefixRaw);
+  if (prefix < 0 || prefix > 32) return null;
+  const addr = parseIPv4(netRaw);
+  if (addr === null) return null;
+  return { addr, prefix };
+}
+
+function parseCIDR6(cidr: string): CIDR6 | null {
+  const [netRaw, prefixRaw] = cidr.trim().split("/");
+  if (!netRaw || !prefixRaw || !/^\d+$/.test(prefixRaw)) return null;
+  const prefix = Number(prefixRaw);
+  if (prefix < 0 || prefix > 128) return null;
+  const addr = parseIPv6(netRaw);
+  if (addr === null) return null;
+  return { addr, prefix };
+}
+
+type TrieNode = {
+  minIndex: number;
+  zero: TrieNode | null;
+  one: TrieNode | null;
+};
+
+function createTrieNode(): TrieNode {
+  return { minIndex: INF, zero: null, one: null };
+}
+
+const INF = 0x7fffffff;
+
+class IPv4RadixTrie {
+  root: TrieNode | null = null;
+  insert(addr: number, prefix: number, index: number) {
+    if (!this.root) this.root = createTrieNode();
+    let node = this.root;
+    for (let bit = 31; bit >= 32 - prefix; bit--) {
+      if ((addr >>> bit) & 1) {
+        if (!node.one) node.one = createTrieNode();
+        node = node.one;
+      } else {
+        if (!node.zero) node.zero = createTrieNode();
+        node = node.zero;
       }
-      return sawExternal ? "external" : "no_match";
     }
-    case "dport":
-    case "sport": {
-      const port = fn === "dport" ? query.dstPort : query.srcPort;
-      for (const arg of args) {
-        if (matchPortSpec(port, arg.replaceAll(":", "-"))) return "match";
+    if (index < node.minIndex) node.minIndex = index;
+  }
+  match(addr: number, bestLimit: number): number {
+    let node = this.root;
+    let best = bestLimit;
+    if (!node) return best;
+    if (node.minIndex < best) best = node.minIndex;
+    for (let bit = 31; bit >= 0; bit--) {
+      node = (addr >>> bit) & 1 ? node.one : node.zero;
+      if (!node) break;
+      if (node.minIndex < best) best = node.minIndex;
+    }
+    return best;
+  }
+}
+
+class IPv6RadixTrie {
+  root: TrieNode | null = null;
+  insert(addr: bigint, prefix: number, index: number) {
+    if (!this.root) this.root = createTrieNode();
+    let node = this.root;
+    for (let bit = 127; bit >= 128 - prefix; bit--) {
+      const b = (addr >> BigInt(bit)) & 1n;
+      if (b === 1n) {
+        if (!node.one) node.one = createTrieNode();
+        node = node.one;
+      } else {
+        if (!node.zero) node.zero = createTrieNode();
+        node = node.zero;
       }
-      return "no_match";
     }
-    case "l4proto":
-      return args.some((arg) => network !== "" && arg.toLowerCase() === network)
-        ? "match"
-        : "no_match";
-    case "pname":
-      return args.some((arg) => process !== "" && arg.toLowerCase() === process)
-        ? "match"
-        : "no_match";
-    case "domain": {
-      let sawExternal = false;
-      for (const rawArg of args) {
-        const lower = rawArg.toLowerCase();
-        if (lower.startsWith("geosite:")) {
-          sawExternal = true;
-          continue;
-        }
-        if (!domain) continue;
-        if (lower.startsWith("full:")) {
-          if (domain === lower.slice(5)) return "match";
-        } else if (lower.startsWith("suffix:")) {
-          const suffix = lower.slice(7);
-          if (domain === suffix || domain.endsWith(`.${suffix}`)) return "match";
-        } else if (lower.startsWith("keyword:")) {
-          if (domain.includes(lower.slice(8))) return "match";
-        } else if (lower.startsWith("regexp:")) {
-          if (safeRegexMatch(rawArg.slice(7), domain)) return "match";
-        } else if (domain === lower || domain.endsWith(`.${lower}`)) {
-          return "match";
-        }
+    if (index < node.minIndex) node.minIndex = index;
+  }
+  match(addr: bigint, bestLimit: number): number {
+    let node = this.root;
+    let best = bestLimit;
+    if (!node) return best;
+    if (node.minIndex < best) best = node.minIndex;
+    for (let bit = 127; bit >= 0; bit--) {
+      const b = (addr >> BigInt(bit)) & 1n;
+      node = b === 1n ? node.one : node.zero;
+      if (!node) break;
+      if (node.minIndex < best) best = node.minIndex;
+    }
+    return best;
+  }
+}
+
+function fillPortTable(table: Int32Array, spec: string, index: number) {
+  for (const seg of spec.split("/")) {
+    const trimmed = seg.trim();
+    if (!trimmed) continue;
+    if (trimmed.includes("-")) {
+      const [lo, hi] = trimmed.split("-").map(Number);
+      if (lo === undefined || hi === undefined || !Number.isFinite(lo) || !Number.isFinite(hi))
+        continue;
+      const start = Math.max(1, Math.ceil(lo));
+      const end = Math.min(65535, Math.floor(hi));
+      for (let p = start; p <= end; p++) {
+        if (index < (table[p] as number)) table[p] = index;
       }
-      return sawExternal ? "external" : "no_match";
+    } else {
+      const p = Number(trimmed);
+      if (Number.isInteger(p) && p >= 1 && p <= 65535 && index < (table[p] as number)) {
+        table[p] = index;
+      }
     }
-    default:
-      return "unsupported";
   }
 }
 
@@ -353,67 +409,6 @@ function isOp(token: HonkToken | undefined, value: "&&" | "||" | "!" | "(" | ")"
   return token?.kind === "op" && token.value === value;
 }
 
-function evaluateHonkExpression(rawPayload: string, query: MatchQuery): EvalVerdict {
-  const expr = rawPayload.replace(/\s*->\s*.*$/, "").trim();
-  if (!expr) return "unsupported";
-  const tokens = tokenizeHonkExpr(expr);
-  if (!tokens?.length) return "unsupported";
-
-  const list = tokens;
-  let pos = 0;
-  function parseOr(): EvalVerdict {
-    let val = parseAnd();
-    while (isOp(list[pos], "||")) {
-      pos++;
-      val = combineOr(val, parseAnd());
-    }
-    return val;
-  }
-  function parseAnd(): EvalVerdict {
-    let val = parseUnary();
-    while (isOp(list[pos], "&&")) {
-      pos++;
-      val = combineAnd(val, parseUnary());
-    }
-    return val;
-  }
-  function parseUnary(): EvalVerdict {
-    if (isOp(list[pos], "!")) {
-      pos++;
-      const inner = parseUnary();
-      if (inner === "match") return "no_match";
-      if (inner === "no_match") return "match";
-      return inner;
-    }
-    return parsePrimary();
-  }
-  function parsePrimary(): EvalVerdict {
-    const tok = list[pos];
-    if (!tok) return "unsupported";
-    if (isOp(tok, "(")) {
-      pos++;
-      const inner = parseOr();
-      if (!isOp(list[pos], ")")) {
-        return "unsupported";
-      }
-      pos++;
-      return inner;
-    }
-    if (tok.kind === "ident") {
-      pos++;
-      return tok.value.toLowerCase() === "fallback" ? "match" : "unsupported";
-    }
-    if (tok.kind === "call") {
-      pos++;
-      return evalHonkPredicate(tok.name, tok.args, query);
-    }
-    return "unsupported";
-  }
-
-  const verdict = parseOr();
-  return pos === list.length ? verdict : "unsupported";
-}
-
 function isHonkLikePayload(payload: string): boolean {
   return (
     payload.includes("->") ||
@@ -422,105 +417,476 @@ function isHonkLikePayload(payload: string): boolean {
   );
 }
 
+type FallbackEntry =
+  | { kind: "regex"; index: number; regex: RE2JS }
+  | { kind: "honk"; index: number; ast: HonkNode };
+
+type HonkNode =
+  | { kind: "or"; left: HonkNode; right: HonkNode }
+  | { kind: "and"; left: HonkNode; right: HonkNode }
+  | { kind: "not"; inner: HonkNode }
+  | { kind: "fallback" }
+  | { kind: "call"; fn: string; args: string[] }
+  | { kind: "unsupported" };
+
+function parseHonkAST(rawPayload: string): HonkNode {
+  const expr = rawPayload.replace(/\s*->\s*.*$/, "").trim();
+  if (!expr) return { kind: "unsupported" };
+  const tokens = tokenizeHonkExpr(expr);
+  if (!tokens?.length) return { kind: "unsupported" };
+  const list = tokens;
+  let pos = 0;
+  function parseOr(): HonkNode {
+    let val = parseAnd();
+    while (isOp(list[pos], "||")) {
+      pos++;
+      val = { kind: "or", left: val, right: parseAnd() };
+    }
+    return val;
+  }
+  function parseAnd(): HonkNode {
+    let val = parseUnary();
+    while (isOp(list[pos], "&&")) {
+      pos++;
+      val = { kind: "and", left: val, right: parseUnary() };
+    }
+    return val;
+  }
+  function parseUnary(): HonkNode {
+    if (isOp(list[pos], "!")) {
+      pos++;
+      return { kind: "not", inner: parseUnary() };
+    }
+    return parsePrimary();
+  }
+  function parsePrimary(): HonkNode {
+    const tok = list[pos];
+    if (!tok) return { kind: "unsupported" };
+    if (isOp(tok, "(")) {
+      pos++;
+      const inner = parseOr();
+      if (!isOp(list[pos], ")")) return { kind: "unsupported" };
+      pos++;
+      return inner;
+    }
+    if (tok.kind === "ident") {
+      pos++;
+      return tok.value.toLowerCase() === "fallback"
+        ? { kind: "fallback" }
+        : { kind: "unsupported" };
+    }
+    if (tok.kind === "call") {
+      pos++;
+      return { kind: "call", fn: tok.name.toLowerCase(), args: splitArgs(tok.args) };
+    }
+    return { kind: "unsupported" };
+  }
+  const node = parseOr();
+  return pos === list.length ? node : { kind: "unsupported" };
+}
+
+function evalHonkAST(
+  node: HonkNode,
+  domain: string,
+  ip: string,
+  srcIP: string,
+  process: string,
+  network: string,
+  dstPort: number | undefined,
+  srcPort: number | undefined,
+): EvalVerdict {
+  switch (node.kind) {
+    case "fallback":
+      return "match";
+    case "unsupported":
+      return "unsupported";
+    case "not": {
+      const inner = evalHonkAST(node.inner, domain, ip, srcIP, process, network, dstPort, srcPort);
+      if (inner === "match") return "no_match";
+      if (inner === "no_match") return "match";
+      return inner;
+    }
+    case "or": {
+      const left = evalHonkAST(node.left, domain, ip, srcIP, process, network, dstPort, srcPort);
+      if (left === "match") return "match";
+      return combineOr(
+        left,
+        evalHonkAST(node.right, domain, ip, srcIP, process, network, dstPort, srcPort),
+      );
+    }
+    case "and": {
+      const left = evalHonkAST(node.left, domain, ip, srcIP, process, network, dstPort, srcPort);
+      if (left === "no_match") return "no_match";
+      return combineAnd(
+        left,
+        evalHonkAST(node.right, domain, ip, srcIP, process, network, dstPort, srcPort),
+      );
+    }
+    case "call": {
+      switch (node.fn) {
+        case "dip":
+        case "sip": {
+          const target = node.fn === "dip" ? ip : srcIP;
+          let sawExternal = false;
+          for (const arg of node.args) {
+            if (/^geoip:/i.test(arg)) {
+              sawExternal = true;
+              continue;
+            }
+            if (matchIPOrCIDR(target, arg)) return "match";
+          }
+          return sawExternal ? "external" : "no_match";
+        }
+        case "dport":
+        case "sport": {
+          const port = node.fn === "dport" ? dstPort : srcPort;
+          for (const arg of node.args) {
+            if (matchPortSpec(port, arg.replaceAll(":", "-"))) return "match";
+          }
+          return "no_match";
+        }
+        case "l4proto":
+          return node.args.some((arg) => network !== "" && arg.toLowerCase() === network)
+            ? "match"
+            : "no_match";
+        case "pname":
+          return node.args.some((arg) => process !== "" && arg.toLowerCase() === process)
+            ? "match"
+            : "no_match";
+        case "domain": {
+          let sawExternal = false;
+          for (const rawArg of node.args) {
+            const lower = rawArg.toLowerCase();
+            if (lower.startsWith("geosite:")) {
+              sawExternal = true;
+              continue;
+            }
+            if (!domain) continue;
+            if (lower.startsWith("full:")) {
+              if (domain === lower.slice(5)) return "match";
+            } else if (lower.startsWith("suffix:")) {
+              const suffix = lower.slice(7);
+              if (domain === suffix || domain.endsWith(`.${suffix}`)) return "match";
+            } else if (lower.startsWith("keyword:")) {
+              if (domain.includes(lower.slice(8))) return "match";
+            } else if (lower.startsWith("regexp:")) {
+              if (safeRegexMatch(rawArg.slice(7), domain)) return "match";
+            } else if (domain === lower || domain.endsWith(`.${lower}`)) {
+              return "match";
+            }
+          }
+          return sawExternal ? "external" : "no_match";
+        }
+        default:
+          return "unsupported";
+      }
+    }
+  }
+}
+
+type KeywordEntry = { kw: string; index: number };
+
+export type CompiledRuleMatcher = {
+  match: (query: MatchQuery) => MatchResult;
+};
+
+export function compileRuleMatcher(
+  rules: RuntimeRuleInput[],
+  options?: EvaluateOptions,
+): CompiledRuleMatcher {
+  const exactDomain = new Map<string, number>();
+  const domainSuffix = new Map<string, number>();
+  const kw3Gram = new Map<string, KeywordEntry[]>();
+  const kwShort: KeywordEntry[] = [];
+  const ip4Trie = new IPv4RadixTrie();
+  const ip6Trie = new IPv6RadixTrie();
+  const srcIp4Trie = new IPv4RadixTrie();
+  const srcIp6Trie = new IPv6RadixTrie();
+  const dstPortTable = new Int32Array(65536).fill(INF);
+  const srcPortTable = new Int32Array(65536).fill(INF);
+  const processMap = new Map<string, number>();
+  const networkMap = new Map<string, number>();
+  const fallback: FallbackEntry[] = [];
+  const extPrefix = new Uint32Array(rules.length + 1);
+  const unsupPrefix = new Uint32Array(rules.length + 1);
+  let hasDstPort = false;
+  let hasSrcPort = false;
+  let firstMatch = INF;
+  const isHonkBackend = options?.backendKind === "honk";
+
+  for (let i = 0; i < rules.length; i++) {
+    let ext = extPrefix[i] as number;
+    let unsup = unsupPrefix[i] as number;
+    const rule = rules[i];
+    if (!rule || rule.disabled) {
+      extPrefix[i + 1] = ext;
+      unsupPrefix[i + 1] = unsup;
+      continue;
+    }
+    const norm = normalizeRuleType(rule.type);
+    const payload = rule.payload.trim().replace(/,no-resolve$/i, "");
+
+    if (externalRuleTypes.has(norm)) {
+      ext++;
+      extPrefix[i + 1] = ext;
+      unsupPrefix[i + 1] = unsup;
+      continue;
+    }
+
+    if (!knownClashRuleTypes.has(norm) && (isHonkBackend || isHonkLikePayload(rule.payload))) {
+      fallback.push({ kind: "honk", index: i, ast: parseHonkAST(rule.payload) });
+      extPrefix[i + 1] = ext;
+      unsupPrefix[i + 1] = unsup;
+      continue;
+    }
+
+    switch (norm) {
+      case "DOMAIN": {
+        const key = payload.toLowerCase();
+        if (key && !exactDomain.has(key)) exactDomain.set(key, i);
+        break;
+      }
+      case "DOMAINSUFFIX": {
+        const key = payload.toLowerCase();
+        if (key && !domainSuffix.has(key)) domainSuffix.set(key, i);
+        break;
+      }
+      case "DOMAINKEYWORD": {
+        const kw = payload.toLowerCase();
+        if (!kw) {
+          if (i < firstMatch) firstMatch = i;
+        } else if (kw.length < 3) {
+          kwShort.push({ kw, index: i });
+        } else {
+          const gram = kw.slice(0, 3);
+          let list = kw3Gram.get(gram);
+          if (!list) {
+            list = [];
+            kw3Gram.set(gram, list);
+          }
+          list.push({ kw, index: i });
+        }
+        break;
+      }
+      case "DOMAINREGEX": {
+        const regex = compileSafeRegex(payload);
+        if (regex) fallback.push({ kind: "regex", index: i, regex });
+        break;
+      }
+      case "IPCIDR":
+      case "IPCIDR6": {
+        const v4 = parseCIDR4(payload);
+        if (v4) {
+          ip4Trie.insert(v4.addr, v4.prefix, i);
+        } else {
+          const v6 = parseCIDR6(payload);
+          if (v6) ip6Trie.insert(v6.addr, v6.prefix, i);
+        }
+        break;
+      }
+      case "SRCIPCIDR": {
+        const v4 = parseCIDR4(payload);
+        if (v4) {
+          srcIp4Trie.insert(v4.addr, v4.prefix, i);
+        } else {
+          const v6 = parseCIDR6(payload);
+          if (v6) srcIp6Trie.insert(v6.addr, v6.prefix, i);
+        }
+        break;
+      }
+      case "DSTPORT":
+        hasDstPort = true;
+        fillPortTable(dstPortTable, payload, i);
+        break;
+      case "SRCPORT":
+        hasSrcPort = true;
+        fillPortTable(srcPortTable, payload, i);
+        break;
+      case "PROCESSNAME": {
+        const key = payload.toLowerCase();
+        if (key && !processMap.has(key)) processMap.set(key, i);
+        break;
+      }
+      case "NETWORK": {
+        const key = payload.toLowerCase();
+        if (key && !networkMap.has(key)) networkMap.set(key, i);
+        break;
+      }
+      case "MATCH":
+        if (i < firstMatch) firstMatch = i;
+        break;
+      default:
+        unsup++;
+        break;
+    }
+
+    extPrefix[i + 1] = ext;
+    unsupPrefix[i + 1] = unsup;
+  }
+
+  return {
+    match(query: MatchQuery): MatchResult {
+      const domain = query.domain?.trim().toLowerCase() ?? "";
+      const ip = query.ip?.trim() ?? "";
+      const srcIP = query.srcIP?.trim() ?? "";
+      const process = query.process?.trim().toLowerCase() ?? "";
+      const network = query.network?.toLowerCase() ?? "";
+      const dstPort = query.dstPort;
+      const srcPort = query.srcPort;
+
+      let best = firstMatch;
+
+      if (domain) {
+        const exact = exactDomain.get(domain);
+        if (exact !== undefined && exact < best) best = exact;
+
+        if (domainSuffix.size > 0) {
+          const full = domainSuffix.get(domain);
+          if (full !== undefined && full < best) best = full;
+          let dot = domain.indexOf(".");
+          while (dot !== -1) {
+            const sub = domain.slice(dot + 1);
+            const idx = domainSuffix.get(sub);
+            if (idx !== undefined && idx < best) best = idx;
+            dot = domain.indexOf(".", dot + 1);
+          }
+        }
+
+        if (kwShort.length > 0) {
+          for (let k = 0; k < kwShort.length; k++) {
+            const entry = kwShort[k] as KeywordEntry;
+            if (entry.index >= best) break;
+            if (domain.includes(entry.kw)) {
+              best = entry.index;
+              break;
+            }
+          }
+        }
+
+        if (kw3Gram.size > 0 && domain.length >= 3) {
+          for (let pos = 0; pos <= domain.length - 3; pos++) {
+            const list = kw3Gram.get(domain.slice(pos, pos + 3));
+            if (!list) continue;
+            for (let k = 0; k < list.length; k++) {
+              const entry = list[k] as KeywordEntry;
+              if (entry.index >= best) break;
+              if (domain.includes(entry.kw)) {
+                best = entry.index;
+                break;
+              }
+            }
+          }
+        }
+      }
+
+      if (ip) {
+        const v4 = parseIPv4(ip);
+        if (v4 !== null) {
+          if (ip4Trie.root) best = ip4Trie.match(v4, best);
+        } else {
+          const v6 = parseIPv6(ip);
+          if (v6 !== null && ip6Trie.root) best = ip6Trie.match(v6, best);
+        }
+      }
+
+      if (srcIP) {
+        const v4 = parseIPv4(srcIP);
+        if (v4 !== null) {
+          if (srcIp4Trie.root) best = srcIp4Trie.match(v4, best);
+        } else {
+          const v6 = parseIPv6(srcIP);
+          if (v6 !== null && srcIp6Trie.root) best = srcIp6Trie.match(v6, best);
+        }
+      }
+
+      if (hasDstPort && dstPort && dstPort >= 1 && dstPort <= 65535 && Number.isInteger(dstPort)) {
+        const idx = dstPortTable[dstPort] as number;
+        if (idx < best) best = idx;
+      }
+
+      if (hasSrcPort && srcPort && srcPort >= 1 && srcPort <= 65535 && Number.isInteger(srcPort)) {
+        const idx = srcPortTable[srcPort] as number;
+        if (idx < best) best = idx;
+      }
+
+      if (process) {
+        const idx = processMap.get(process);
+        if (idx !== undefined && idx < best) best = idx;
+      }
+
+      if (network) {
+        const idx = networkMap.get(network);
+        if (idx !== undefined && idx < best) best = idx;
+      }
+
+      let dynExt = 0;
+      let dynUnsup = 0;
+      for (let k = 0; k < fallback.length; k++) {
+        const entry = fallback[k] as FallbackEntry;
+        if (entry.index >= best) break;
+        if (entry.kind === "regex") {
+          if (domain && entry.regex.test(domain)) {
+            best = entry.index;
+            break;
+          }
+        } else {
+          const verdict = evalHonkAST(
+            entry.ast,
+            domain,
+            ip,
+            srcIP,
+            process,
+            network,
+            dstPort,
+            srcPort,
+          );
+          if (verdict === "match") {
+            best = entry.index;
+            break;
+          }
+          if (verdict === "external") dynExt++;
+          else if (verdict === "unsupported") dynUnsup++;
+        }
+      }
+
+      const limit = best === INF ? rules.length : best;
+      const skippedExternalRules = (extPrefix[limit] as number) + dynExt;
+      const skippedUnsupportedRules = (unsupPrefix[limit] as number) + dynUnsup;
+      if (best === INF) {
+        return {
+          matchedRule: null,
+          matchedIndex: -1,
+          skippedExternalRules,
+          skippedUnsupportedRules,
+        };
+      }
+      return {
+        matchedRule: rules[best] ?? null,
+        matchedIndex: best,
+        skippedExternalRules,
+        skippedUnsupportedRules,
+      };
+    },
+  };
+}
+
+const matcherCache = new WeakMap<RuntimeRuleInput[], Map<string, CompiledRuleMatcher>>();
+
 export function evaluateRules(
   rules: RuntimeRuleInput[],
   query: MatchQuery,
   options?: EvaluateOptions,
 ): MatchResult {
-  const domain = query.domain?.trim().toLowerCase() ?? "";
-  const ip = query.ip?.trim() ?? "";
-  const srcIP = query.srcIP?.trim() ?? "";
-  const process = query.process?.trim().toLowerCase() ?? "";
-  const network = query.network?.toLowerCase() ?? "";
-  let skippedExternalRules = 0;
-  let skippedUnsupportedRules = 0;
-
-  for (let i = 0; i < rules.length; i++) {
-    const rule = rules[i];
-    if (!rule || rule.disabled) continue;
-    const norm = normalizeRuleType(rule.type);
-    const payload = rule.payload.trim().replace(/,no-resolve$/i, "");
-
-    if (externalRuleTypes.has(norm)) {
-      skippedExternalRules++;
-      continue;
+  const kindKey = options?.backendKind ?? "";
+  let byKind = matcherCache.get(rules);
+  let compiled = byKind?.get(kindKey);
+  if (!compiled) {
+    compiled = compileRuleMatcher(rules, options);
+    if (!byKind) {
+      byKind = new Map();
+      matcherCache.set(rules, byKind);
     }
-
-    if (
-      !knownClashRuleTypes.has(norm) &&
-      (options?.backendKind === "honk" || isHonkLikePayload(rule.payload))
-    ) {
-      const verdict = evaluateHonkExpression(rule.payload, query);
-      if (verdict === "match") {
-        return {
-          matchedRule: rule,
-          matchedIndex: i,
-          skippedExternalRules,
-          skippedUnsupportedRules,
-        };
-      }
-      if (verdict === "external") skippedExternalRules++;
-      else if (verdict === "unsupported") skippedUnsupportedRules++;
-      continue;
-    }
-
-    let matched = false;
-    switch (norm) {
-      case "DOMAIN":
-        matched = !!domain && domain === payload.toLowerCase();
-        break;
-      case "DOMAINSUFFIX": {
-        const suffix = payload.toLowerCase();
-        matched = !!domain && (domain === suffix || domain.endsWith(`.${suffix}`));
-        break;
-      }
-      case "DOMAINKEYWORD":
-        matched = !!domain && domain.includes(payload.toLowerCase());
-        break;
-      case "DOMAINREGEX":
-        matched = !!domain && safeRegexMatch(payload, domain);
-        break;
-      case "IPCIDR":
-      case "IPCIDR6":
-        matched = !!ip && matchCIDR(ip, payload);
-        break;
-      case "SRCIPCIDR":
-        matched = !!srcIP && matchCIDR(srcIP, payload);
-        break;
-      case "DSTPORT":
-        matched = matchPortSpec(query.dstPort, payload);
-        break;
-      case "SRCPORT":
-        matched = matchPortSpec(query.srcPort, payload);
-        break;
-      case "PROCESSNAME":
-        matched = !!process && process === payload.toLowerCase();
-        break;
-      case "NETWORK":
-        matched = !!network && network === payload.toLowerCase();
-        break;
-      case "MATCH":
-        matched = true;
-        break;
-      default:
-        skippedUnsupportedRules++;
-        continue;
-    }
-
-    if (matched) {
-      return {
-        matchedRule: rule,
-        matchedIndex: i,
-        skippedExternalRules,
-        skippedUnsupportedRules,
-      };
-    }
+    byKind.set(kindKey, compiled);
   }
-
-  return {
-    matchedRule: null,
-    matchedIndex: -1,
-    skippedExternalRules,
-    skippedUnsupportedRules,
-  };
+  return compiled.match(query);
 }

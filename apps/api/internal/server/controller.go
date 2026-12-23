@@ -89,6 +89,28 @@ func (s *Server) CoreOperation(w http.ResponseWriter, r *http.Request, id string
 		_, _ = w.Write(raw)
 		return
 	}
+	if input.Op == "rulesSummary" {
+		encoded, status, err := s.fetchRulesSummary(r.Context(), ep)
+		if err != nil {
+			problem.WriteControllerError(w, r, status, err)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write(encoded)
+		return
+	}
+	if input.Op == "closeBatch" {
+		if !principal.CanOperateBackend(ep.Id) {
+			problem.WriteCoded(w, r, http.StatusForbidden, "ACCESS_DENIED", "当前账号对该后端控制器仅有只读权限", "Your account only has read-only access to this backend controller.")
+			return
+		}
+		if err := s.withSource(r.Context(), ep, func() error { return nil }); err != nil {
+			problem.WriteErr(w, r, http.StatusConflict, err)
+			return
+		}
+		s.handleCloseBatch(w, r, ep, ptr(input.Body))
+		return
+	}
 	op, ok := coreclient.Commands[input.Op]
 	if !ok {
 		problem.WriteCoded(w, r, http.StatusBadRequest, "CORE_UNSUPPORTED_OP", "此内核不支持该操作", "This core does not support that operation.")
@@ -490,7 +512,7 @@ func (s *Server) MediaItems(w http.ResponseWriter, r *http.Request, backend stri
 	if !ok {
 		return
 	}
-	if _, err := coreclient.CoreProxy(r.Context(), target); err != nil {
+	if _, err := s.cachedCoreProxy(r.Context(), target); err != nil {
 		if errors.Is(err, coreclient.ErrNoHTTPProxy) {
 			problem.WriteJSON(w, http.StatusOK, []contract.UnlockItem{})
 		} else {
@@ -531,7 +553,7 @@ func (s *Server) MediaCheck(w http.ResponseWriter, r *http.Request, backend stri
 	defer media.ReleaseWorker()
 	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
 	defer cancel()
-	proxy, err := coreclient.CoreProxy(ctx, target)
+	proxy, err := s.cachedCoreProxy(ctx, target)
 	if err != nil {
 		if errors.Is(err, coreclient.ErrNoHTTPProxy) {
 			problem.WriteErr(w, r, http.StatusUnprocessableEntity, err)
@@ -560,7 +582,7 @@ func (s *Server) BackendIpInfo(w http.ResponseWriter, r *http.Request, backend s
 	defer ipinfo.ReleaseWorker()
 	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 	defer cancel()
-	proxy, err := coreclient.CoreProxy(ctx, target)
+	proxy, err := s.cachedCoreProxy(ctx, target)
 	if err != nil {
 		if errors.Is(err, coreclient.ErrNoHTTPProxy) {
 			problem.WriteCoded(w, r, http.StatusUnprocessableEntity, "NO_HTTP_PROXY", "当前后端未开启 HTTP 或混合代理端口，无法查询出口 IP", "The controller has no HTTP or mixed proxy port enabled for egress IP lookup.")

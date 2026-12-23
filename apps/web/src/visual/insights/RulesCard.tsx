@@ -8,32 +8,38 @@ import { Choice } from "@/components/ui/Choice";
 import { useI18n } from "@/i18n";
 import { useCore } from "@/lib/queries/core";
 import { InsightRows } from "../NetworkShapes";
-import { countFormat, known } from "./shared";
+import { countFormat } from "./shared";
 
 type Counter = "hitCount" | "missCount";
-type CountedRule = {
-  type?: string;
-  payload?: string;
-  proxy?: string;
-  extra?: Partial<Record<Counter, number>>;
+type RuleHitStat = {
+  index: number;
+  type: string;
+  payload: string;
+  proxy: string;
+  count: number;
+};
+type RulesSummaryPayload = {
+  rulesCount: number;
+  measuredHit: number;
+  totalHit: number;
+  topHit: RuleHitStat[];
+  measuredMiss: number;
+  totalMiss: number;
+  topMiss: RuleHitStat[];
 };
 
 export const RulesCard = memo(function RulesCard() {
   const { t } = useI18n();
-  const result = useCore<{ rules: CountedRule[] }>("rules", 30_000);
+  const result = useCore<RulesSummaryPayload>("rulesSummary", 30_000);
   const [field, setField] = useState<Counter>("hitCount");
 
   const counts = useMemo(() => {
-    const rows = (result.data?.rules || []).flatMap((rule, index) => {
-      const count = rule.extra?.[field];
-      return known(count) ? [{ rule, index, count }] : [];
-    });
-    const total = rows.reduce((sum, row) => sum + row.count, 0);
-    return {
-      total,
-      measured: rows.length,
-      top: rows.sort((first, second) => second.count - first.count).slice(0, 5),
-    };
+    const data = result.data;
+    if (!data) return { total: 0, measured: 0, top: [] as RuleHitStat[] };
+    if (field === "hitCount") {
+      return { total: data.totalHit, measured: data.measuredHit, top: data.topHit ?? [] };
+    }
+    return { total: data.totalMiss, measured: data.measuredMiss, top: data.topMiss ?? [] };
   }, [result.data, field]);
 
   return (
@@ -73,8 +79,8 @@ export const RulesCard = memo(function RulesCard() {
             {t("visual.insights.rulesSummarySuffix")}
           </p>
           <ol className="insight-list">
-            {counts.top.map(({ rule, index, count }) => (
-              <li key={index}>
+            {counts.top.map((rule) => (
+              <li key={rule.index}>
                 <div className="insight-stat-row">
                   <div className="min-w-0 space-y-1">
                     <div className="insight-rule-main">
@@ -82,21 +88,21 @@ export const RulesCard = memo(function RulesCard() {
                       {rule.payload && <span className="insight-name">{rule.payload}</span>}
                     </div>
                     <p className="insight-caption">
-                      #{index + 1} · {rule.proxy || t("visual.insights.rulesUnknownTarget")}
+                      #{rule.index + 1} · {rule.proxy || t("visual.insights.rulesUnknownTarget")}
                     </p>
                   </div>
                   <b
                     className="insight-count font-mono"
-                    data-zero={count === 0 ? "true" : undefined}
+                    data-zero={rule.count === 0 ? "true" : undefined}
                   >
-                    {countFormat.format(count)}
+                    {countFormat.format(rule.count)}
                   </b>
                 </div>
-                {counts.total > 0 && count > 0 && (
+                {counts.total > 0 && rule.count > 0 && (
                   <div className="insight-rule-bar" aria-hidden="true">
                     <span
                       style={{
-                        width: `${Math.max(4, Math.round((count / counts.total) * 100))}%`,
+                        width: `${Math.max(4, Math.round((rule.count / counts.total) * 100))}%`,
                       }}
                     />
                   </div>

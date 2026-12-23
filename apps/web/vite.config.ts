@@ -91,11 +91,6 @@ export default defineConfig({
               priority: 25,
             },
             {
-              name: "radix-vendor",
-              test: /node_modules\/(@radix-ui|radix-ui)\//,
-              priority: 20,
-            },
-            {
               name: "lucide-vendor",
               test: /node_modules\/lucide-react\//,
               priority: 18,

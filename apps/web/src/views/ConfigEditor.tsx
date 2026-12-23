@@ -16,6 +16,7 @@ export function ConfigEditor({
       }}
       className="h-full min-h-48 font-mono"
       aria-label={props.title}
+      defaultValue={props.value === undefined ? props.defaultValue : undefined}
       value={props.value}
       readOnly={props.readOnly}
       onChange={(event) => props.onChange(event.target.value)}

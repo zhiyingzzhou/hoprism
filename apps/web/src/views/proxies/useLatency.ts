@@ -1,7 +1,7 @@
 import pLimit from "p-limit";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { type Backend, type Models, qc } from "@/lib/api";
-import { sourceQueryKey } from "@/lib/backend-sources";
+import { sourceHeaders, sourceQueryKey } from "@/lib/backend-sources";
 import { historyLatency, type Latency, latencyFailure, testingLatency } from "@/lib/delay";
 import { core, type Provider, type ProxyNode } from "@/lib/queries/core";
 import { tr } from "../../i18n/messages.ts";
@@ -94,7 +94,7 @@ export function useLatency({ backend, scope, url, timeout, groups, nodes, provid
   );
   const key = useCallback(
     (name: string, source: Source) =>
-      `${scope}\0${source.group ?? ""}\0${source.provider ?? member(name).provider ?? ""}\0${name}\0${address(source)}`,
+      `${scope}\0${source.provider ?? member(name).provider ?? ""}\0${name}\0${address(source)}`,
     [member, address, scope],
   );
   const historyOf = useCallback(
@@ -189,7 +189,7 @@ export function useLatency({ backend, scope, url, timeout, groups, nodes, provid
       }
     }
     try {
-      const source = { group: name, url: override },
+      const source: Source = { group: name, url: override },
         query = { url: address(source), timeout };
       const members = [...new Set(nodes[name]?.all ?? [])].filter(
           (item) => testable(item) && member(item).node,
@@ -248,33 +248,144 @@ export function useLatency({ backend, scope, url, timeout, groups, nodes, provid
             await qc.invalidateQueries({ queryKey: sourceQueryKey("core", backend, "proxies") });
         }
       } else {
-        await Promise.all(
-          members.map((item) =>
-            limit(async () => {
-              const id = key(item, source);
-              try {
-                const value = await readDelay(item, source, signal);
-                updates[id] = value;
-                pendingDelta[id] = value;
-              } catch (error) {
-                const failure = latencyFailure(error);
-                updates[id] = failure;
-                pendingDelta[id] = failure;
-              } finally {
-                completed++;
+        const targets: { key: string; name: string; provider?: string }[] = [];
+        const fallbackMembers: string[] = [];
+        const targetByKey = new Map<string, string>();
+        const targetUrl = address(source);
+        const timeoutMs = Math.max(1, Math.min(60000, Math.round(Number(timeout) || 10000)));
+        for (const item of members) {
+          const resolved = member(item);
+          const provider = source.provider ?? resolved.provider;
+          const targetName = provider ? item : delayTarget(backend.kind, item, nodes);
+          if ((!source.provider && resolved.ambiguous) || !targetName) {
+            fallbackMembers.push(item);
+            continue;
+          }
+          const id = key(item, source);
+          if (!targetByKey.has(id)) {
+            targetByKey.set(id, item);
+            targets.push(
+              provider ? { key: id, name: item, provider } : { key: id, name: targetName },
+            );
+          }
+        }
+
+        const runFallback = async (list: string[]) => {
+          await Promise.all(
+            list.map((item) =>
+              limit(async () => {
+                const id = key(item, source);
+                try {
+                  const value = await readDelay(item, source, signal);
+                  updates[id] = value;
+                  pendingDelta[id] = value;
+                } catch (error) {
+                  const failure = latencyFailure(error);
+                  updates[id] = failure;
+                  pendingDelta[id] = failure;
+                } finally {
+                  completed++;
+                  const now = performance.now();
+                  if (!signal.aborted && (completed === members.length || now - lastUpdate > 150)) {
+                    lastUpdate = now;
+                    progressOwner.current = batchId;
+                    setProgress(`${name}: ${completed}/${members.length}`);
+                    const batch = pendingDelta;
+                    pendingDelta = {};
+                    commitGroupBatch(batch, false);
+                  }
+                }
+              }),
+            ),
+          );
+        };
+
+        let streamed = false;
+        if (targets.length > 0 && typeof fetch === "function") {
+          try {
+            const headers: Record<string, string> = {
+              "Content-Type": "application/json",
+              Accept: "application/x-ndjson, application/json",
+              ...(sourceHeaders(backend) as Record<string, string> | undefined),
+            };
+            const response = await fetch(`/api/backends/${encodeURIComponent(backend.id)}/delays`, {
+              method: "POST",
+              headers,
+              credentials: "same-origin",
+              body: JSON.stringify({ url: targetUrl, timeout: timeoutMs, targets }),
+              signal,
+            });
+            if (response.ok && response.body) {
+              streamed = true;
+              const reader = response.body.getReader();
+              const decoder = new TextDecoder();
+              let buf = "";
+              const consumeLine = (line: string) => {
+                const trimmed = line.trim();
+                if (!trimmed) return;
+                const chunk = JSON.parse(trimmed) as {
+                  results?: Record<string, { delay?: number; error?: string; timeout?: boolean }>;
+                };
+                if (!chunk.results) return;
+                for (const [id, entry] of Object.entries(chunk.results)) {
+                  let nextLatency: Latency;
+                  if (entry.timeout) {
+                    nextLatency = {
+                      state: "timeout",
+                      message: entry.error || tr("proxyView.latencyInvalidResponse"),
+                    };
+                  } else if (entry.error) {
+                    nextLatency = { state: "error", message: entry.error };
+                  } else {
+                    const measured = historyLatency(entry.delay, backend.kind);
+                    nextLatency =
+                      measured.state === "measured"
+                        ? measured
+                        : { state: "error", message: tr("proxyView.latencyInvalidResponse") };
+                  }
+                  updates[id] = nextLatency;
+                  pendingDelta[id] = nextLatency;
+                  completed++;
+                }
                 const now = performance.now();
-                if (!signal.aborted && (completed === members.length || now - lastUpdate > 150)) {
+                if (!signal.aborted && (completed >= members.length || now - lastUpdate > 150)) {
                   lastUpdate = now;
                   progressOwner.current = batchId;
-                  setProgress(`${name}: ${completed}/${members.length}`);
+                  setProgress(`${name}: ${Math.min(completed, members.length)}/${members.length}`);
                   const batch = pendingDelta;
                   pendingDelta = {};
                   commitGroupBatch(batch, false);
                 }
+              };
+              while (true) {
+                const { done, value } = await reader.read();
+                if (done) break;
+                buf += decoder.decode(value, { stream: true });
+                let nl = buf.indexOf("\n");
+                while (nl !== -1) {
+                  consumeLine(buf.slice(0, nl));
+                  buf = buf.slice(nl + 1);
+                  nl = buf.indexOf("\n");
+                }
               }
-            }),
-          ),
-        );
+              buf += decoder.decode();
+              if (buf.trim()) consumeLine(buf);
+              for (const [id] of targetByKey) {
+                if (!Object.hasOwn(updates, id)) {
+                  updates[id] = { state: "error", message: tr("proxyView.latencyMissingResult") };
+                }
+              }
+            }
+          } catch (error) {
+            if (signal.aborted) return;
+            if (streamed) throw error;
+          }
+        }
+        if (streamed) {
+          if (fallbackMembers.length > 0) await runFallback(fallbackMembers);
+        } else {
+          await runFallback(members);
+        }
         commitGroupBatch(updates, true);
         if (!signal.aborted)
           await qc.invalidateQueries({ queryKey: sourceQueryKey("core", backend, "proxies") });

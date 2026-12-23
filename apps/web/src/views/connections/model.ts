@@ -3,11 +3,25 @@ import { getCurrentLanguage, type Language, tr } from "../../i18n/messages.ts";
 
 export type Connection = components["schemas"]["Connection"];
 type Snapshot = components["schemas"]["Snapshot"];
+export type DeltaSnapshot = {
+  delta: true;
+  seq?: number;
+  reset?: boolean;
+  uploadTotal?: number;
+  downloadTotal?: number;
+  connections?: Connection[] | null;
+  updated?: [string, number, number][];
+  removed?: string[];
+};
+export type StreamSnapshot = Snapshot | DeltaSnapshot;
 export type Sample = {
   record: Connection;
   downloadRate: number;
   uploadRate: number;
   startMs: number;
+  chainFwd?: string;
+  chainRev?: string;
+  searchBlobLower?: string;
 };
 export type History = {
   active: Sample[];
@@ -25,39 +39,258 @@ export const initialHistory = (): History => ({
 });
 export const historyLimit = 1000;
 
+function validConnection(record: unknown): record is Connection {
+  if (!record || typeof record !== "object") return false;
+  const r = record as Connection;
+  return (
+    typeof r.id === "string" &&
+    r.id.length > 0 &&
+    typeof r.metadata === "object" &&
+    r.metadata !== null &&
+    !Array.isArray(r.metadata)
+  );
+}
+
+function buildChainStrings(chains: string[] | undefined): [string, string] {
+  if (!chains || chains.length === 0) return ["", ""];
+  if (chains.length === 1) {
+    const only = chains[0] ?? "";
+    return [only, only];
+  }
+  const rev = chains.join(" → ");
+  let fwd = "";
+  for (let i = chains.length - 1; i >= 0; i--) {
+    if (i < chains.length - 1) fwd += " → ";
+    fwd += chains[i] ?? "";
+  }
+  return [fwd, rev];
+}
+
+function buildSearchBlobLower(record: Connection): string {
+  const meta = record.metadata;
+  const parts: (string | number)[] = [
+    record.id,
+    record.rule ?? "",
+    record.rulePayload ?? "",
+    meta.host ?? "",
+    meta.sniffHost ?? "",
+    meta.destinationIP ?? "",
+    meta.sourceIP ?? "",
+    meta.sourcePort ?? "",
+    meta.destinationPort ?? "",
+    meta.process ?? "",
+    meta.processPath ?? "",
+    meta.network ?? "",
+    meta.type ?? "",
+    meta.inboundUser ?? "",
+    meta.remoteDestination ?? "",
+  ];
+  if (record.chains) {
+    for (let i = 0; i < record.chains.length; i++) parts.push(record.chains[i] ?? "");
+  }
+  if (Array.isArray(meta.destinationGeoIP)) {
+    for (let i = 0; i < meta.destinationGeoIP.length; i++) {
+      parts.push(meta.destinationGeoIP[i] ?? "");
+    }
+  }
+  return parts.join("\0").toLowerCase();
+}
+
+function makeSample(
+  record: Connection,
+  downloadRate: number,
+  uploadRate: number,
+  prevSample?: Sample,
+): Sample {
+  const sameMeta = prevSample?.record === record;
+  const sameStart =
+    sameMeta || (prevSample !== undefined && prevSample.record.start === record.start);
+  const chains = sameMeta
+    ? ([prevSample.chainFwd ?? "", prevSample.chainRev ?? ""] as const)
+    : buildChainStrings(record.chains);
+  return {
+    record,
+    downloadRate,
+    uploadRate,
+    startMs: sameStart ? prevSample.startMs : Date.parse(record.start ?? "") || 0,
+    chainFwd: chains[0],
+    chainRev: chains[1],
+    searchBlobLower:
+      prevSample?.searchBlobLower && sameMeta
+        ? prevSample.searchBlobLower
+        : buildSearchBlobLower(record),
+  };
+}
+
+function isDeltaSnapshot(snapshot: StreamSnapshot): snapshot is DeltaSnapshot {
+  return (snapshot as DeltaSnapshot).delta === true;
+}
+
 export function receiveSnapshot(
   previous: History,
-  snapshot: Snapshot,
+  snapshot: StreamSnapshot,
   now = performance.now(),
 ): History {
-  if (!snapshot || (snapshot.connections !== null && !Array.isArray(snapshot.connections)))
-    return previous;
+  if (!snapshot) return previous;
+  if (isDeltaSnapshot(snapshot)) {
+    const elapsed = previous.timestamp === null ? 0 : (now - previous.timestamp) / 1000;
+    const uploadTotal = snapshot.uploadTotal ?? previous.uploadTotal;
+    const downloadTotal = snapshot.downloadTotal ?? previous.downloadTotal;
+    if (snapshot.connections === null) {
+      const departed =
+        previous.active.length > historyLimit
+          ? previous.active.slice(0, historyLimit)
+          : previous.active;
+      return {
+        active: [],
+        closed: departed.length
+          ? [...departed, ...previous.closed.slice(0, historyLimit - departed.length)]
+          : previous.closed,
+        byId: new Map(),
+        timestamp: now,
+        uploadTotal,
+        downloadTotal,
+      };
+    }
+
+    const isReset = snapshot.reset === true;
+    const byId = isReset ? new Map<string, Sample>() : new Map(previous.byId);
+    const updatedIds = new Set<string>();
+    const departed: Sample[] = [];
+
+    if (Array.isArray(snapshot.connections)) {
+      for (const record of snapshot.connections) {
+        if (!validConnection(record)) continue;
+        const prevSample = previous.byId.get(record.id);
+        const before = prevSample?.record;
+        const dl =
+          before && elapsed > 0
+            ? Math.max(0, (record.download ?? 0) - (before.download ?? 0)) / elapsed
+            : 0;
+        const ul =
+          before && elapsed > 0
+            ? Math.max(0, (record.upload ?? 0) - (before.upload ?? 0)) / elapsed
+            : 0;
+        if (
+          prevSample &&
+          prevSample.downloadRate === dl &&
+          prevSample.uploadRate === ul &&
+          prevSample.record.upload === record.upload &&
+          prevSample.record.download === record.download &&
+          prevSample.record.start === record.start &&
+          prevSample.record.rule === record.rule &&
+          prevSample.record.rulePayload === record.rulePayload &&
+          prevSample.record.metadata.destinationGeoIP === record.metadata.destinationGeoIP
+        ) {
+          byId.set(record.id, prevSample);
+        } else {
+          byId.set(record.id, makeSample(record, dl, ul, prevSample));
+        }
+        updatedIds.add(record.id);
+      }
+    }
+
+    if (!isReset && Array.isArray(snapshot.updated)) {
+      for (const tuple of snapshot.updated) {
+        if (!Array.isArray(tuple) || typeof tuple[0] !== "string") continue;
+        const id = tuple[0];
+        const prevSample = byId.get(id);
+        if (!prevSample) continue;
+        const up = typeof tuple[1] === "number" ? tuple[1] : (prevSample.record.upload ?? 0);
+        const down = typeof tuple[2] === "number" ? tuple[2] : (prevSample.record.download ?? 0);
+        const dl =
+          elapsed > 0 ? Math.max(0, down - (prevSample.record.download ?? 0)) / elapsed : 0;
+        const ul = elapsed > 0 ? Math.max(0, up - (prevSample.record.upload ?? 0)) / elapsed : 0;
+        const nextRecord: Connection = {
+          ...prevSample.record,
+          upload: up,
+          download: down,
+        };
+        byId.set(id, {
+          record: nextRecord,
+          downloadRate: dl,
+          uploadRate: ul,
+          startMs: prevSample.startMs,
+          chainFwd: prevSample.chainFwd,
+          chainRev: prevSample.chainRev,
+          searchBlobLower: prevSample.searchBlobLower,
+        });
+        updatedIds.add(id);
+      }
+    }
+
+    if (!isReset && elapsed > 0) {
+      for (const [id, sample] of byId) {
+        if (!updatedIds.has(id) && (sample.downloadRate !== 0 || sample.uploadRate !== 0)) {
+          byId.set(id, {
+            ...sample,
+            downloadRate: 0,
+            uploadRate: 0,
+          });
+        }
+      }
+    }
+
+    if (isReset) {
+      for (const sample of previous.active) {
+        if (!byId.has(sample.record.id)) departed.push(sample);
+        if (departed.length === historyLimit) break;
+      }
+    } else if (Array.isArray(snapshot.removed)) {
+      for (const id of snapshot.removed) {
+        if (typeof id !== "string") continue;
+        const old = byId.get(id);
+        if (old) {
+          byId.delete(id);
+          if (departed.length < historyLimit) departed.push(old);
+        }
+      }
+    }
+
+    return {
+      active: Array.from(byId.values()),
+      closed: departed.length
+        ? [...departed, ...previous.closed.slice(0, historyLimit - departed.length)]
+        : previous.closed,
+      byId,
+      timestamp: now,
+      uploadTotal,
+      downloadTotal,
+    };
+  }
+
+  if (snapshot.connections !== null && !Array.isArray(snapshot.connections)) return previous;
   const elapsed = previous.timestamp === null ? 0 : (now - previous.timestamp) / 1000;
   const byId = new Map<string, Sample>();
   for (const record of snapshot.connections ?? []) {
-    if (
-      typeof record?.id !== "string" ||
-      !record.id ||
-      typeof record.metadata !== "object" ||
-      !record.metadata ||
-      Array.isArray(record.metadata)
-    )
-      continue;
+    if (!validConnection(record)) continue;
     const prevSample = previous.byId.get(record.id);
     const before = prevSample?.record;
-    const speed = (direction: "upload" | "download") =>
+    const dl =
       before && elapsed > 0
-        ? Math.max(0, (record[direction] ?? 0) - (before[direction] ?? 0)) / elapsed
+        ? Math.max(0, (record.download ?? 0) - (before.download ?? 0)) / elapsed
         : 0;
-    byId.set(record.id, {
-      record,
-      downloadRate: speed("download"),
-      uploadRate: speed("upload"),
-      startMs:
-        prevSample && before?.start === record.start
-          ? prevSample.startMs
-          : Date.parse(record.start ?? "") || 0,
-    });
+    const ul =
+      before && elapsed > 0
+        ? Math.max(0, (record.upload ?? 0) - (before.upload ?? 0)) / elapsed
+        : 0;
+    if (
+      prevSample &&
+      prevSample.downloadRate === dl &&
+      prevSample.uploadRate === ul &&
+      before?.upload === record.upload &&
+      before?.download === record.download &&
+      before?.start === record.start &&
+      before?.rule === record.rule &&
+      before?.rulePayload === record.rulePayload &&
+      before?.metadata.host === record.metadata.host &&
+      before?.metadata.destinationIP === record.metadata.destinationIP &&
+      before?.metadata.destinationGeoIP === record.metadata.destinationGeoIP
+    ) {
+      byId.set(record.id, prevSample);
+    } else {
+      byId.set(record.id, makeSample(record, dl, ul, prevSample));
+    }
   }
   if (snapshot.connections?.length && !byId.size) return previous;
   const departed: Sample[] = [];
@@ -161,7 +394,11 @@ export function fieldValue(
     case "host":
       return meta.host || meta.destinationIP || "";
     case "chain":
-      return (reverse ? record.chains : record.chains?.slice().reverse())?.join(" → ") ?? "";
+      return (
+        (reverse ? sample.chainRev : sample.chainFwd) ??
+        (reverse ? record.chains : record.chains?.slice().reverse())?.join(" → ") ??
+        ""
+      );
     case "outbound":
       return record.chains?.[0] ?? "";
     case "type":
@@ -231,11 +468,17 @@ export function displayValue(sample: Sample, key: Field, options: FormatOptions)
   return `${numberFormat.format(value / 1024 ** unit)} ${["B", "KB", "MB", "GB", "TB"][unit]}${key === "dlSpeed" || key === "ulSpeed" ? "/s" : ""}`;
 }
 function matchesSample(
-  record: Connection,
+  sample: Sample,
   labels: Record<string, string>,
   term: string,
   predicate?: (text: string) => boolean,
 ): boolean {
+  if (!predicate && sample.searchBlobLower !== undefined) {
+    if (sample.searchBlobLower.includes(term)) return true;
+    const label = labels[sample.record.metadata.sourceIP ?? ""];
+    return label ? label.toLowerCase().includes(term) : false;
+  }
+  const { record } = sample;
   const check = (value: string | number | null | undefined) =>
     value != null &&
     (predicate ? predicate(String(value)) : String(value).toLowerCase().includes(term));
@@ -273,6 +516,8 @@ function matchesSample(
   return false;
 }
 
+const numericSortFields = new Set<Field>(["start", "up", "down", "dlSpeed", "ulSpeed"]);
+
 export function querySamples(
   samples: Sample[],
   filter: string,
@@ -283,24 +528,64 @@ export function querySamples(
 ) {
   const term = filter.trim().toLowerCase();
   let result = term
-    ? samples.filter(({ record }) => matchesSample(record, options.labels, term, predicate))
+    ? samples.filter((sample) => matchesSample(sample, options.labels, term, predicate))
     : samples;
   if (sort) {
-    const indexed = result.map((sample) => ({
-      sample,
-      value: fieldValue(sample, sort, options),
-    }));
     const sign = direction === "desc" ? -1 : 1;
-    indexed.sort(
-      (left, right) =>
-        sign *
-          (typeof left.value === "number" && typeof right.value === "number"
-            ? left.value - right.value
-            : getTextComparator().compare(String(left.value), String(right.value))) ||
-        right.sample.startMs - left.sample.startMs ||
-        left.sample.record.id.localeCompare(right.sample.record.id),
-    );
-    result = indexed.map((entry) => entry.sample);
+    const isNumeric = numericSortFields.has(sort);
+    if (isNumeric) {
+      const len = result.length;
+      const values = new Float64Array(len);
+      const order = new Int32Array(len);
+      for (let i = 0; i < len; i++) {
+        const s = result[i] as Sample;
+        values[i] = Number(fieldValue(s, sort, options));
+        order[i] = i;
+      }
+      order.sort((a, b) => {
+        const diff = (values[a] as number) - (values[b] as number);
+        if (diff !== 0) return sign * diff;
+        const sa = result[a] as Sample;
+        const sb = result[b] as Sample;
+        if (sa.startMs !== sb.startMs) return sb.startMs - sa.startMs;
+        return sa.record.id < sb.record.id ? -1 : sa.record.id > sb.record.id ? 1 : 0;
+      });
+      const out = new Array<Sample>(len);
+      for (let i = 0; i < len; i++) out[i] = result[order[i] as number] as Sample;
+      result = out;
+    } else {
+      const len = result.length;
+      const strValues = new Array<string>(len);
+      const unique = new Set<string>();
+      for (let i = 0; i < len; i++) {
+        const v = String(fieldValue(result[i] as Sample, sort, options));
+        strValues[i] = v;
+        unique.add(v);
+      }
+      const cmp = getTextComparator();
+      const sortedUnique = Array.from(unique).sort((a, b) => cmp.compare(a, b));
+      const rankByValue = new Map<string, number>();
+      for (let i = 0; i < sortedUnique.length; i++) {
+        rankByValue.set(sortedUnique[i] as string, i);
+      }
+      const ranks = new Int32Array(len);
+      const order = new Int32Array(len);
+      for (let i = 0; i < len; i++) {
+        ranks[i] = rankByValue.get(strValues[i] as string) ?? 0;
+        order[i] = i;
+      }
+      order.sort((a, b) => {
+        const diff = (ranks[a] as number) - (ranks[b] as number);
+        if (diff !== 0) return sign * diff;
+        const sa = result[a] as Sample;
+        const sb = result[b] as Sample;
+        if (sa.startMs !== sb.startMs) return sb.startMs - sa.startMs;
+        return sa.record.id < sb.record.id ? -1 : sa.record.id > sb.record.id ? 1 : 0;
+      });
+      const out = new Array<Sample>(len);
+      for (let i = 0; i < len; i++) out[i] = result[order[i] as number] as Sample;
+      result = out;
+    }
   }
   return result;
 }

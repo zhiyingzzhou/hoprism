@@ -178,6 +178,8 @@ export function ProfileSequenceList({
   const { t } = useI18n();
   const scroll = useRef<HTMLDivElement>(null),
     ids = useMemo(() => rows.map(keyFor), [rows]),
+    rowById = useMemo(() => new Map(rows.map((row) => [keyFor(row), row])), [rows]),
+    sortableIds = useMemo(() => rows.filter((row) => row.part !== "original").map(keyFor), [rows]),
     removed = useMemo(() => new Set(deleted), [deleted]);
   const list = useVirtualizer({
     count: rows.length,
@@ -199,13 +201,13 @@ export function ProfileSequenceList({
       collisionDetection={closestCenter}
       onDragEnd={({ active, over }) => {
         if (!over || active.id === over.id) return;
-        const from = rows[ids.indexOf(String(active.id))],
-          to = rows[ids.indexOf(String(over.id))];
+        const from = rowById.get(String(active.id)),
+          to = rowById.get(String(over.id));
         if (from && to && from.part !== "original" && from.part === to.part)
           reorder(from.part, from.position, to.position);
       }}
     >
-      <SortableContext items={ids} strategy={verticalListSortingStrategy}>
+      <SortableContext items={sortableIds} strategy={verticalListSortingStrategy}>
         {/* biome-ignore lint/a11y/useSemanticElements: virtualized list uses positioned spacer wrapper */}
         <div
           ref={scroll}

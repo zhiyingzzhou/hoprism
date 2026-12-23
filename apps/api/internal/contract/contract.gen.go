@@ -712,6 +712,24 @@ func (e RefreshProfileParamsVia) Valid() bool {
 	}
 }
 
+// Defines values for StreamParamsMode.
+const (
+	Delta StreamParamsMode = "delta"
+	Full  StreamParamsMode = "full"
+)
+
+// Valid indicates whether the value is a known member of the StreamParamsMode enum.
+func (e StreamParamsMode) Valid() bool {
+	switch e {
+	case Delta:
+		return true
+	case Full:
+		return true
+	default:
+		return false
+	}
+}
+
 // Activation defines model for Activation.
 type Activation struct {
 	ExpectedVersion string `json:"expectedVersion"`
@@ -827,6 +845,39 @@ type BackupInfo struct {
 	ProfilesOnly *bool  `json:"profilesOnly,omitempty"`
 	Size         int    `json:"size"`
 	Time         string `json:"time"`
+}
+
+// BatchDelayChunk defines model for BatchDelayChunk.
+type BatchDelayChunk struct {
+	Results map[string]BatchDelayResult `json:"results"`
+}
+
+// BatchDelayRequest defines model for BatchDelayRequest.
+type BatchDelayRequest struct {
+	Targets []BatchDelayTarget `json:"targets"`
+	Timeout int                `json:"timeout"`
+	Url     string             `json:"url"`
+}
+
+// BatchDelayResult defines model for BatchDelayResult.
+type BatchDelayResult struct {
+	Delay   *int    `json:"delay,omitempty"`
+	Error   *string `json:"error,omitempty"`
+	Timeout *bool   `json:"timeout,omitempty"`
+}
+
+// BatchDelayTarget defines model for BatchDelayTarget.
+type BatchDelayTarget struct {
+	Key      string  `json:"key"`
+	Name     string  `json:"name"`
+	Provider *string `json:"provider,omitempty"`
+}
+
+// BootstrapResponse defines model for BootstrapResponse.
+type BootstrapResponse struct {
+	Backends    *[]Backend   `json:"backends,omitempty"`
+	Preferences *Preferences `json:"preferences,omitempty"`
+	Session     AuthSession  `json:"session"`
 }
 
 // Connection Clash-compatible connection record from a core snapshot (unknown fork-specific fields may also be present on the wire).
@@ -1287,11 +1338,31 @@ type RuleHints struct {
 	SubRules       []string `json:"subRules"`
 }
 
+// RuleHitStat defines model for RuleHitStat.
+type RuleHitStat struct {
+	Count   int64  `json:"count"`
+	Index   int    `json:"index"`
+	Payload string `json:"payload"`
+	Proxy   string `json:"proxy"`
+	Type    string `json:"type"`
+}
+
 // RuleSource defines model for RuleSource.
 type RuleSource struct {
 	Profile  string   `json:"profile"`
 	Revision string   `json:"revision"`
 	Rules    []string `json:"rules"`
+}
+
+// RulesSummary defines model for RulesSummary.
+type RulesSummary struct {
+	MeasuredHit  int           `json:"measuredHit"`
+	MeasuredMiss int           `json:"measuredMiss"`
+	RulesCount   int           `json:"rulesCount"`
+	TopHit       []RuleHitStat `json:"topHit"`
+	TopMiss      []RuleHitStat `json:"topMiss"`
+	TotalHit     int64         `json:"totalHit"`
+	TotalMiss    int64         `json:"totalMiss"`
 }
 
 // ScriptEntry defines model for ScriptEntry.
@@ -1786,6 +1857,12 @@ type CoreOperationParams struct {
 	XHoprismSource *ExpectedSource `json:"X-Hoprism-Source,omitempty"`
 }
 
+// BatchDelaysParams defines parameters for BatchDelays.
+type BatchDelaysParams struct {
+	// XHoprismSource Optional expected sourceVersion. A changed or removed source returns HTTP 409 with controller.reason source_changed.
+	XHoprismSource *ExpectedSource `json:"X-Hoprism-Source,omitempty"`
+}
+
 // ReadDocumentParams defines parameters for ReadDocument.
 type ReadDocumentParams struct {
 	// XHoprismSource Optional expected sourceVersion. A changed or removed source returns HTTP 409 with controller.reason source_changed.
@@ -1978,6 +2055,9 @@ type RestoreRevisionParams struct {
 
 // PreviewRevisionParams defines parameters for PreviewRevision.
 type PreviewRevisionParams struct {
+	// OmitFullYaml When true, omits currentYaml and candidateYaml to return only the unified diff and summary.
+	OmitFullYaml *bool `form:"omitFullYaml,omitempty" json:"omitFullYaml,omitempty"`
+
 	// XHoprismSource The selected backend's sourceVersion. Missing values return 428 and stale values return 409.
 	XHoprismSource RequiredSource `json:"X-Hoprism-Source"`
 
@@ -2017,6 +2097,9 @@ type ActivateParams struct {
 
 // PreviewActivationParams defines parameters for PreviewActivation.
 type PreviewActivationParams struct {
+	// OmitFullYaml When true, omits currentYaml and candidateYaml to return only the unified diff and summary.
+	OmitFullYaml *bool `form:"omitFullYaml,omitempty" json:"omitFullYaml,omitempty"`
+
 	// XHoprismSource The selected backend's sourceVersion. Missing values return 428 and stale values return 409.
 	XHoprismSource RequiredSource `json:"X-Hoprism-Source"`
 }
@@ -2049,7 +2132,13 @@ type StreamParams struct {
 
 	// Summary When true on connections, emits lightweight aggregate frames (uploadTotal, downloadTotal, connectionCount) instead of the full connection list.
 	Summary *bool `form:"summary,omitempty" json:"summary,omitempty"`
+
+	// Mode Optional connections stream mode. When delta, emits an initial snapshot followed by incremental delta frames.
+	Mode *StreamParamsMode `form:"mode,omitempty" json:"mode,omitempty"`
 }
+
+// StreamParamsMode defines parameters for Stream.
+type StreamParamsMode string
 
 // ReadTunParams defines parameters for ReadTun.
 type ReadTunParams struct {
@@ -2198,6 +2287,9 @@ type SaveBaselineJSONRequestBody SaveBaselineJSONBody
 
 // CoreOperationJSONRequestBody defines body for CoreOperation for application/json ContentType.
 type CoreOperationJSONRequestBody = CoreRequest
+
+// BatchDelaysJSONRequestBody defines body for BatchDelays for application/json ContentType.
+type BatchDelaysJSONRequestBody = BatchDelayRequest
 
 // SaveDocumentJSONRequestBody defines body for SaveDocument for application/json ContentType.
 type SaveDocumentJSONRequestBody = ProfileDocument
@@ -2498,6 +2590,9 @@ type ServerInterface interface {
 	// (POST /backends/{backend}/core)
 	CoreOperation(w http.ResponseWriter, r *http.Request, backendID BackendID, params CoreOperationParams)
 
+	// (POST /backends/{backend}/delays)
+	BatchDelays(w http.ResponseWriter, r *http.Request, backendID BackendID, params BatchDelaysParams)
+
 	// (GET /backends/{backend}/documents/{kind}/{id})
 	ReadDocument(w http.ResponseWriter, r *http.Request, backendID BackendID, kind string, id Id, params ReadDocumentParams)
 
@@ -2638,6 +2733,9 @@ type ServerInterface interface {
 
 	// (POST /backends/{backend}/webdav/backups/{id})
 	RestoreRemote(w http.ResponseWriter, r *http.Request, backendID BackendID, id Id, params RestoreRemoteParams)
+
+	// (GET /bootstrap)
+	Bootstrap(w http.ResponseWriter, r *http.Request)
 
 	// (DELETE /geoip)
 	ResetGeoIP(w http.ResponseWriter, r *http.Request)
@@ -3720,6 +3818,56 @@ func (siw *ServerInterfaceWrapper) CoreOperation(w http.ResponseWriter, r *http.
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.CoreOperation(w, r, backendID, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// BatchDelays operation middleware
+func (siw *ServerInterfaceWrapper) BatchDelays(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "backend" -------------
+	var backendID BackendID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "backend", r.PathValue("backend"), &backendID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "backend", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params BatchDelaysParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Hoprism-Source" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Hoprism-Source")]; found {
+		var XHoprismSource ExpectedSource
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Hoprism-Source", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Hoprism-Source", valueList[0], &XHoprismSource, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Hoprism-Source", Err: err})
+			return
+		}
+
+		params.XHoprismSource = &XHoprismSource
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.BatchDelays(w, r, backendID, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -5372,6 +5520,19 @@ func (siw *ServerInterfaceWrapper) PreviewRevision(w http.ResponseWriter, r *htt
 	// Parameter object where we will unmarshal all parameters from the context
 	var params PreviewRevisionParams
 
+	// ------------- Optional query parameter "omitFullYaml" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "omitFullYaml", r.URL.Query(), &params.OmitFullYaml, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "omitFullYaml"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "omitFullYaml", Err: err})
+		}
+		return
+	}
+
 	headers := r.Header
 
 	// ------------- Required header parameter "X-Hoprism-Source" -------------
@@ -5707,6 +5868,19 @@ func (siw *ServerInterfaceWrapper) PreviewActivation(w http.ResponseWriter, r *h
 	// Parameter object where we will unmarshal all parameters from the context
 	var params PreviewActivationParams
 
+	// ------------- Optional query parameter "omitFullYaml" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "omitFullYaml", r.URL.Query(), &params.OmitFullYaml, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "omitFullYaml"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "omitFullYaml", Err: err})
+		}
+		return
+	}
+
 	headers := r.Header
 
 	// ------------- Required header parameter "X-Hoprism-Source" -------------
@@ -5921,6 +6095,19 @@ func (siw *ServerInterfaceWrapper) Stream(w http.ResponseWriter, r *http.Request
 			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "summary"})
 		} else {
 			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "summary", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "mode" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "mode", r.URL.Query(), &params.Mode, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "mode"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "mode", Err: err})
 		}
 		return
 	}
@@ -6457,6 +6644,20 @@ func (siw *ServerInterfaceWrapper) RestoreRemote(w http.ResponseWriter, r *http.
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.RestoreRemote(w, r, backendID, id, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// Bootstrap operation middleware
+func (siw *ServerInterfaceWrapper) Bootstrap(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.Bootstrap(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -7343,6 +7544,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/metrics", wrapper.ReadMetrics)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/health", wrapper.HealthCheck)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/bootstrap", wrapper.Bootstrap)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/auth/session", wrapper.AuthSession)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/auth/setup", wrapper.AuthSetup)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/auth/login", wrapper.AuthLogin)
@@ -7385,6 +7587,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/backends/{backend}/unlock", wrapper.MediaItems)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/backends/{backend}/unlock", wrapper.MediaCheck)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/backends/{backend}/ip-info", wrapper.BackendIpInfo)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/backends/{backend}/delays", wrapper.BatchDelays)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/backends/{backend}/core", wrapper.CoreOperation)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/backends/{backend}/logs", wrapper.ClearBackendLogs)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/backends/{backend}/stream/{topic}", wrapper.Stream)

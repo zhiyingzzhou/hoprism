@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/url"
 	"reflect"
@@ -347,7 +348,7 @@ func (s *Server) composeNative(base object, input contract.Activation, previous 
 }
 
 func sanitizePreviewConfig(cfg object) object {
-	cloned := copyMap(cfg)
+	cloned := maps.Clone(cfg)
 	delete(cloned, "secret")
 	delete(cloned, "authentication")
 	return cloned
@@ -364,7 +365,7 @@ func truncatePreviewText(rawText string) (string, bool) {
 	return rawText[:end] + "\n# ... (预览已截断，完整内容请导出原生配置)\n", true
 }
 
-func buildPublicationPreview(currentCfg, candidateCfg object) (contract.PublicationPreview, error) {
+func buildPublicationPreviewWithOptions(currentCfg, candidateCfg object, omitFullYaml bool) (contract.PublicationPreview, error) {
 	currentSanitized := sanitizePreviewConfig(currentCfg)
 	candidateSanitized := sanitizePreviewConfig(candidateCfg)
 
@@ -381,8 +382,15 @@ func buildPublicationPreview(currentCfg, candidateCfg object) (contract.Publicat
 	candidateText := string(candidateRaw)
 	unified, added, removed, diffTruncated := diff.Unified("running/config.yaml", "candidate/config.yaml", currentText, candidateText, 3, maxPreviewTextBytes)
 
-	curOut, curTrunc := truncatePreviewText(currentText)
-	candOut, candTrunc := truncatePreviewText(candidateText)
+	var curOut, candOut string
+	var curTrunc, candTrunc bool
+	if !omitFullYaml {
+		curOut, curTrunc = truncatePreviewText(currentText)
+		candOut, candTrunc = truncatePreviewText(candidateText)
+	} else {
+		curTrunc = len(currentText) > maxPreviewTextBytes
+		candTrunc = len(candidateText) > maxPreviewTextBytes
+	}
 
 	return contract.PublicationPreview{
 		CurrentYaml:   curOut,
@@ -453,7 +461,7 @@ func (s *Server) PreviewActivation(w http.ResponseWriter, r *http.Request, id st
 		problem.WriteErr(w, r, http.StatusConflict, err)
 		return
 	}
-	preview, err := buildPublicationPreview(currentCfg, candidateCfg)
+	preview, err := buildPublicationPreviewWithOptions(currentCfg, candidateCfg, ptr(params.OmitFullYaml))
 	if err != nil {
 		problem.WriteErr(w, r, http.StatusUnprocessableEntity, err)
 		return
@@ -495,7 +503,7 @@ func (s *Server) PreviewRevision(w http.ResponseWriter, r *http.Request, id, rev
 		problem.WriteErr(w, r, http.StatusConflict, err)
 		return
 	}
-	preview, err := buildPublicationPreview(currentCfg, candidateCfg)
+	preview, err := buildPublicationPreviewWithOptions(currentCfg, candidateCfg, ptr(params.OmitFullYaml))
 	if err != nil {
 		problem.WriteErr(w, r, http.StatusUnprocessableEntity, err)
 		return

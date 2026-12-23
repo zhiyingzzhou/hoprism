@@ -34,9 +34,12 @@ type Feed struct {
 	Ready          chan struct{}
 	readyOnce      sync.Once
 	subs           map[chan []byte]bool
+	deltaSubs      map[chan []byte]bool
+	deltaReset     map[chan []byte]bool
 	summarySubs    map[chan []byte]bool
 	logSubs        map[chan LogRecord]bool
 	ring           *LogRing
+	tracker        *connTracker
 	pins           int
 	frameSeq       uint64
 	last           []byte
@@ -74,14 +77,16 @@ type Hub struct {
 	feeds    map[FeedKey]*Feed
 	logRings map[FeedKey]*LogRing
 
-	CoreHTTP          *http.Client
-	Dae               DaeClient
-	FramesTotal       atomic.Uint64
-	DroppedTotal      atomic.Uint64
-	UpstreamActive    atomic.Int64
-	Subscribers       atomic.Int64
-	OnTrafficFrame    func(backend, metricsEpoch, sourceVersion string, raw []byte)
-	EnrichConnections func(ep Endpoint, raw []byte) []byte
+	CoreHTTP               *http.Client
+	Dae                    DaeClient
+	FramesTotal            atomic.Uint64
+	DroppedTotal           atomic.Uint64
+	UpstreamActive         atomic.Int64
+	Subscribers            atomic.Int64
+	OnTrafficFrame         func(backend, metricsEpoch, sourceVersion string, raw []byte)
+	EnrichConnections      func(ep Endpoint, raw []byte) []byte
+	EnrichSingleConnection func(ep Endpoint, item []byte) (enriched []byte, pending bool)
+	GeoGeneration          func() uint64
 }
 
 func (h *Hub) StreamCounts() (frames uint64, dropped uint64, upstream int64, subscribers int64) {
@@ -138,6 +143,17 @@ func (h *Hub) Invalidate(backend, current string) {
 				}
 			}
 			clear(feed.subs)
+			for sub := range feed.deltaSubs {
+				h.Subscribers.Add(-1)
+				close(sub)
+				for range sub {
+				}
+			}
+			clear(feed.deltaSubs)
+			clear(feed.deltaReset)
+			if feed.tracker != nil {
+				feed.tracker.reset()
+			}
 			for sub := range feed.summarySubs {
 				h.Subscribers.Add(-1)
 				close(sub)
@@ -181,6 +197,8 @@ func (h *Hub) ensureFeedLocked(id FeedKey, topic string) (*Feed, bool) {
 		stop:        cancel,
 		Ready:       make(chan struct{}),
 		subs:        map[chan []byte]bool{},
+		deltaSubs:   map[chan []byte]bool{},
+		deltaReset:  map[chan []byte]bool{},
 		summarySubs: map[chan []byte]bool{},
 		logSubs:     map[chan LogRecord]bool{},
 		ring:        ring,
@@ -218,7 +236,7 @@ func (h *Hub) ensureLogRing(id FeedKey) *LogRing {
 }
 
 func (h *Hub) releaseFeedIfUnusedLocked(id FeedKey, feed *Feed) {
-	if len(feed.subs) == 0 && len(feed.summarySubs) == 0 && len(feed.logSubs) == 0 && feed.pins == 0 && h.feeds[id] == feed {
+	if len(feed.subs) == 0 && len(feed.deltaSubs) == 0 && len(feed.summarySubs) == 0 && len(feed.logSubs) == 0 && feed.pins == 0 && h.feeds[id] == feed {
 		feed.stop()
 		delete(h.feeds, id)
 	}
@@ -258,6 +276,47 @@ func (h *Hub) Subscribe(ep Endpoint, topic string, revision uint64) (chan []byte
 		if len(existing.subs) == 0 {
 			existing.last = nil
 			existing.lastSeq = 0
+		}
+		h.releaseFeedIfUnusedLocked(id, existing)
+		existing.mu.Unlock()
+		h.mu.Unlock()
+	}
+}
+
+// SubscribeDelta subscribes to incremental connections delta frames, seeding the client
+// with an initial reset snapshot so it starts synchronized with the server tracker.
+func (h *Hub) SubscribeDelta(ep Endpoint, topic string, revision uint64) (chan []byte, *Feed, func()) {
+	h.mu.Lock()
+	if h.closed || h.Revision.Load() != revision {
+		h.mu.Unlock()
+		return nil, nil, nil
+	}
+	id := FeedKey{Backend: ep.ID, Topic: topic, SourceVersion: ep.SourceVersion}
+	sub := make(chan []byte, 16)
+	existing, created := h.ensureFeedLocked(id, topic)
+	existing.mu.Lock()
+	existing.deltaSubs[sub] = true
+	h.Subscribers.Add(1)
+	if existing.tracker != nil && existing.tracker.hasState {
+		if seed := existing.tracker.buildSeedFrame(existing.frameSeq); seed != nil {
+			sub <- seed
+		}
+	}
+	existing.mu.Unlock()
+	if created {
+		h.startFeedLocked(id, ep, topic, existing)
+	}
+	h.mu.Unlock()
+	return sub, existing, func() {
+		h.mu.Lock()
+		existing.mu.Lock()
+		if existing.deltaSubs[sub] {
+			delete(existing.deltaSubs, sub)
+			delete(existing.deltaReset, sub)
+			h.Subscribers.Add(-1)
+		}
+		if len(existing.deltaSubs) == 0 && existing.tracker != nil {
+			existing.tracker.reset()
 		}
 		h.releaseFeedIfUnusedLocked(id, existing)
 		existing.mu.Unlock()
@@ -421,7 +480,7 @@ func (h *Hub) HasFeedSubscribers(count int) bool {
 	defer h.mu.RUnlock()
 	for _, feed := range h.feeds {
 		feed.mu.Lock()
-		n := len(feed.subs) + len(feed.logSubs) + len(feed.summarySubs)
+		n := len(feed.subs) + len(feed.deltaSubs) + len(feed.logSubs) + len(feed.summarySubs)
 		feed.mu.Unlock()
 		if n == count {
 			return true
@@ -442,6 +501,12 @@ func (h *Hub) pump(id FeedKey, ep Endpoint, topic string, feed *Feed) {
 			close(sub)
 		}
 		clear(feed.subs)
+		for sub := range feed.deltaSubs {
+			h.Subscribers.Add(-1)
+			close(sub)
+		}
+		clear(feed.deltaSubs)
+		clear(feed.deltaReset)
 		for sub := range feed.summarySubs {
 			h.Subscribers.Add(-1)
 			close(sub)
@@ -653,7 +718,15 @@ func (h *Hub) FanoutConnections(ep Endpoint, feed *Feed, raw []byte) {
 	feed.frameSeq++
 	seq := feed.frameSeq
 	needFull := len(feed.subs) > 0
+	needDelta := len(feed.deltaSubs) > 0
 	needSummary := len(feed.summarySubs) > 0
+	var tracker *connTracker
+	if needDelta {
+		if feed.tracker == nil {
+			feed.tracker = newConnTracker()
+		}
+		tracker = feed.tracker
+	}
 	feed.mu.Unlock()
 
 	var summary []byte
@@ -683,6 +756,56 @@ func (h *Hub) FanoutConnections(ep Endpoint, feed *Feed, raw []byte) {
 	} else {
 		feed.last = nil
 		feed.lastSeq = 0
+	}
+	if needDelta && len(feed.deltaSubs) > 0 && tracker != nil {
+		var geoGen uint64
+		if h.GeoGeneration != nil {
+			geoGen = h.GeoGeneration()
+		}
+		var enrichFn func([]byte) ([]byte, bool)
+		if h.EnrichSingleConnection != nil {
+			enrichFn = func(item []byte) ([]byte, bool) {
+				return h.EnrichSingleConnection(ep, item)
+			}
+		}
+		deltaFrame, fallbackFull, needSeed, ok := tracker.process(seq, geoGen, raw, enrichFn)
+		if !ok || needSeed {
+			tracker.reset()
+			out := fallbackFull
+			if out == nil {
+				out = raw
+			}
+			if h.EnrichConnections != nil && fallbackFull != nil {
+				out = h.EnrichConnections(ep, fallbackFull)
+			}
+			for sub := range feed.deltaSubs {
+				delete(feed.deltaReset, sub)
+				sendLatest(sub, out, &h.DroppedTotal)
+			}
+		} else {
+			var seedFrame []byte
+			for sub := range feed.deltaSubs {
+				if feed.deltaReset[sub] {
+					if seedFrame == nil {
+						seedFrame = tracker.buildSeedFrame(seq)
+					}
+					select {
+					case sub <- seedFrame:
+						delete(feed.deltaReset, sub)
+					default:
+						h.DroppedTotal.Add(1)
+					}
+					continue
+				}
+				select {
+				case sub <- deltaFrame:
+				default:
+					h.DroppedTotal.Add(1)
+					// Mark subscriber for a full seed frame on the next tick so it never drifts.
+					feed.deltaReset[sub] = true
+				}
+			}
+		}
 	}
 	if needSummary && summary != nil && len(feed.summarySubs) > 0 {
 		feed.lastSummary = summary

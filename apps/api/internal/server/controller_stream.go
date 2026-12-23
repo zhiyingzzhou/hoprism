@@ -61,7 +61,7 @@ func (s *Server) streamEndpoint(id string, expected *string) (coreclient.Endpoin
 	return s.expectedEndpoint(id, expected)
 }
 
-func (s *Server) subscribeCurrent(ctx context.Context, ep coreclient.Endpoint, topic string, summary bool, revision uint64) (chan []byte, *stream.Feed, func()) {
+func (s *Server) subscribeCurrent(ctx context.Context, ep coreclient.Endpoint, topic string, summary, delta bool, revision uint64) (chan []byte, *stream.Feed, func()) {
 	for ctx.Err() == nil && !s.streams.IsClosed() {
 		var (
 			frames   chan []byte
@@ -70,6 +70,8 @@ func (s *Server) subscribeCurrent(ctx context.Context, ep coreclient.Endpoint, t
 		)
 		if summary && topic == "connections" {
 			frames, upstream, leave = s.streams.SubscribeSummary(streamEndpoint(ep), topic, revision)
+		} else if delta && topic == "connections" {
+			frames, upstream, leave = s.streams.SubscribeDelta(streamEndpoint(ep), topic, revision)
 		} else {
 			frames, upstream, leave = s.streams.Subscribe(streamEndpoint(ep), topic, revision)
 		}
@@ -188,7 +190,7 @@ func (s *Server) Stream(w http.ResponseWriter, r *http.Request, backend, topic s
 		if replayMode {
 			logHistory, logFrames, upstream, unsubscribe = s.subscribeLogsCurrent(r.Context(), ep, revision, since, limit, ptr(params.RingId))
 		} else {
-			frames, upstream, unsubscribe = s.subscribeCurrent(r.Context(), ep, topic, false, revision)
+			frames, upstream, unsubscribe = s.subscribeCurrent(r.Context(), ep, topic, false, false, revision)
 		}
 		if upstream != nil {
 			defer unsubscribe()
@@ -293,9 +295,10 @@ func (s *Server) Stream(w http.ResponseWriter, r *http.Request, backend, topic s
 		}
 	}
 	summaryMode := topic == "connections" && ptr(params.Summary)
+	deltaMode := topic == "connections" && !summaryMode && params.Mode != nil && *params.Mode == contract.Delta
 	if frames == nil {
 		var unsubscribe func()
-		frames, _, unsubscribe = s.subscribeCurrent(ctx, ep, topic, summaryMode, revision)
+		frames, _, unsubscribe = s.subscribeCurrent(ctx, ep, topic, summaryMode, deltaMode, revision)
 		if frames == nil {
 			closeUnavailable()
 			return

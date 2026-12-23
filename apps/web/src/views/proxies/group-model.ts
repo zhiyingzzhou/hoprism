@@ -60,12 +60,13 @@ export function orderedGroups(
   }
   return result;
 }
+const nameCollator = new Intl.Collator(undefined, { numeric: false });
 export function sortedMembers(
   names: string[],
   sort: GroupHead["sort"],
   delay: (name: string) => Latency,
 ) {
-  if (sort === "name") names.sort((left, right) => left.localeCompare(right));
+  if (sort === "name") names.sort((left, right) => nameCollator.compare(left, right));
   if (sort === "delay") names.sort((left, right) => compareByDelay(delay(left), delay(right)));
   return names;
 }

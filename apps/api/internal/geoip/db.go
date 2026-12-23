@@ -41,6 +41,7 @@ type DB struct {
 	countries []string
 	v4Count   int
 	v6Count   int
+	v4L1      [65537]uint32
 	v4Start   []uint32
 	v4CC      []uint8
 	v4CCWide  []uint16
@@ -225,6 +226,9 @@ func loadReader(br *bufio.Reader, maxPayload uint64) (*DB, error) {
 		return nil, errors.New("geoip: invalid v4 count")
 	}
 	v4Cap := int(min(v4Count, 65536))
+	if maxPayload >= MaxUncompressedBytes && v4Count > 0 {
+		v4Cap = int(min(v4Count+v4Count/4+16, 1_200_000))
+	}
 	v4Start := make([]uint32, 0, v4Cap)
 	var v4CC []uint8
 	var v4CCWide []uint16
@@ -305,6 +309,9 @@ func loadReader(br *bufio.Reader, maxPayload uint64) (*DB, error) {
 		return nil, errors.New("geoip: invalid v6 count")
 	}
 	v6Cap := int(min(v6Count, 65536))
+	if maxPayload >= MaxUncompressedBytes && v6Count > 0 {
+		v6Cap = int(min(v6Count+v6Count/4+16, 512_000))
+	}
 	v6Start := make([]uint64, 0, v6Cap)
 	var v6CC []uint8
 	var v6CCWide []uint16
@@ -386,7 +393,7 @@ func loadReader(br *bufio.Reader, maxPayload uint64) (*DB, error) {
 		return nil, errors.New("geoip: trailing payload bytes")
 	}
 
-	return &DB{
+	db := &DB{
 		countries: countries,
 		v4Count:   int(v4Count), // #nosec G115 -- bounded by maxCount <= 2_000_000.
 		v6Count:   int(v6Count), // #nosec G115 -- bounded by maxCount <= 2_000_000.
@@ -396,7 +403,19 @@ func loadReader(br *bufio.Reader, maxPayload uint64) (*DB, error) {
 		v6Start:   v6Start,
 		v6CC:      v6CC,
 		v6CCWide:  v6CCWide,
-	}, nil
+	}
+	// Build L1 /16 prefix index so IPv4 binary search narrows to ~1-16 entries.
+	pos := 0
+	n4 := len(v4Start)
+	for p := range 65536 {
+		prefix := uint32(p) << 16
+		for pos < n4 && v4Start[pos] < prefix {
+			pos++
+		}
+		db.v4L1[p] = uint32(pos) // #nosec G115 -- n4 <= 2_000_000.
+	}
+	db.v4L1[65536] = uint32(n4) // #nosec G115 -- n4 <= 2_000_000.
+	return db, nil
 }
 
 // IsPublicUnicast normalizes addr (unmapping IPv4-in-IPv6) and checks whether it is a
@@ -488,7 +507,14 @@ func (d *DB) Lookup(addr netip.Addr) string {
 		b := norm.As4()
 		ip := uint32(b[0])<<24 | uint32(b[1])<<16 | uint32(b[2])<<8 | uint32(b[3])
 		starts := d.v4Start
-		idx := sort.Search(len(starts), func(i int) bool { return starts[i] > ip }) - 1
+		top := ip >> 16
+		lo := int(d.v4L1[top])
+		if lo > 0 {
+			lo--
+		}
+		hi := int(d.v4L1[top+1])
+		sub := starts[lo:hi]
+		idx := lo + sort.Search(len(sub), func(i int) bool { return sub[i] > ip }) - 1
 		if idx < 0 {
 			return ""
 		}

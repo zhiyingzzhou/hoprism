@@ -10,8 +10,8 @@ import {
   SlidersHorizontal,
   Trash2,
 } from "lucide-react";
-import type { RE2JS } from "re2js";
 import {
+  memo,
   useCallback,
   useDeferredValue,
   useEffect,
@@ -60,13 +60,116 @@ import {
   logRowHeight,
 } from "./logs/LogSkeleton";
 import { LogText } from "./logs/LogText";
-import { type SearchOptions, useHighlightExpression, useSearchMatcher } from "./proxies/search";
+import {
+  type SearchOptions,
+  type TextHighlighter,
+  useHighlightExpression,
+  useSearchMatcher,
+} from "./proxies/search";
 
-async function compile(pattern: string) {
+type RegexMatcher = { test: (input: string) => boolean };
+const nestedQuantifierPattern =
+  /(?:[+*]|\{\d+,?\d*\})[^)]*(?:\)[+*?]|\)\{\d+,?\d*\})|\([^)]*(?:[+*]|\{\d+,?\d*\})[^)]*\)[+*?{]/;
+const inlineFlagPattern = /\(\?[a-z-]+/i;
+
+async function compile(pattern: string): Promise<RegexMatcher | null> {
   if (!pattern.trim()) return null;
+  if (
+    pattern.length <= 256 &&
+    !nestedQuantifierPattern.test(pattern) &&
+    !inlineFlagPattern.test(pattern)
+  ) {
+    try {
+      return new RegExp(pattern, "i");
+    } catch {
+      // Fall through to RE2JS for RE2-specific syntax or validation error.
+    }
+  }
   const { RE2JS } = await import("re2js");
   return RE2JS.compile(pattern, RE2JS.CASE_INSENSITIVE);
 }
+
+const LogStreamFooter = memo(function LogStreamFooter({
+  backend,
+  cap,
+  pausedAtTotal,
+  filtering,
+  matchedCount,
+  totalCount,
+}: {
+  backend: ReturnType<typeof useApp>["backend"];
+  cap: number;
+  pausedAtTotal: number | null;
+  filtering: boolean;
+  matchedCount: number;
+  totalCount: number;
+}) {
+  const { t } = useI18n();
+  const stream = useLogStream(backend, cap, false);
+  const pausedDelta =
+    pausedAtTotal !== null ? Math.max(0, stream.receivedTotal - pausedAtTotal) : 0;
+  return (
+    <StreamStatus status={stream.status} paused={pausedAtTotal !== null}>
+      <span data-testid="log-count" data-count={totalCount}>
+        {filtering && <>{t("logs.matchedPrefix", { count: formatNumber(matchedCount) })} / </>}
+        {t("logs.totalCount", { count: formatNumber(totalCount) })}
+        {pausedDelta > 0 && (
+          <span className="log-paused-delta">
+            {" "}
+            {t("logs.pausedDelta", { count: formatNumber(pausedDelta) })}
+          </span>
+        )}
+      </span>
+    </StreamStatus>
+  );
+});
+
+const LogVirtualRow = memo(function LogVirtualRow({
+  id,
+  index,
+  start,
+  time,
+  type,
+  payload,
+  logCards,
+  expression,
+  measureElement,
+  onInspect,
+}: {
+  id: number;
+  index: number;
+  start: number;
+  time: string;
+  type: string;
+  payload: string;
+  logCards: boolean;
+  expression?: TextHighlighter;
+  measureElement: (node: HTMLElement | null) => void;
+  onInspect: (id: number, opener: HTMLElement) => void;
+}) {
+  return (
+    <Button
+      focus="inset"
+      variant="plain"
+      data-index={index}
+      ref={measureElement}
+      type="button"
+      className={logRowClass(logCards)}
+      data-log-id={id}
+      style={{
+        transform: `translateY(${start}px)`,
+      }}
+      onClick={(event) => onInspect(id, event.currentTarget)}
+    >
+      <LogRowContent
+        level={type}
+        time={<LogText text={time} expression={expression} />}
+        type={<LogText text={type} expression={expression} />}
+        payload={<LogText text={payload} expression={expression} />}
+      />
+    </Button>
+  );
+});
 
 export default function Logs() {
   const { t } = useI18n();
@@ -84,7 +187,7 @@ export default function Logs() {
     [options, setOptions] = useState(false),
     [pattern, setPattern] = useState(prefs.expression),
     [error, setError] = useState(""),
-    [regex, setRegex] = useState<RE2JS | null>(null);
+    [regex, setRegex] = useState<RegexMatcher | null>(null);
   const filterInput = useRef<HTMLInputElement>(null);
   const closeDetail = useCallback(() => setSelection(null), []);
   const levels = [
@@ -120,31 +223,101 @@ export default function Logs() {
       active = false;
     };
   }, [prefs.expression, prefs.hidden]);
-  const logStream = useLogStream(backend, cap);
+  const logStream = useLogStream(backend, cap, !!paused);
   const retained = useMemo(() => {
     if (paused) return [];
     const data = logStream.entries;
     return data.length > cap ? data.slice(0, cap) : data;
   }, [paused, logStream.entries, cap]);
   const input = paused?.rows ?? retained;
-  const pausedDelta = paused ? Math.max(0, logStream.receivedTotal - paused.atTotal) : 0;
   const deferredTerm = useDeferredValue(term);
   const match = useSearchMatcher(deferredTerm, flags);
   const expression = useHighlightExpression(deferredTerm, flags);
-  const rows = useMemo(() => {
+  const filterCacheRef = useRef<{
+    key: string;
+    match: typeof match;
+    regex: RegexMatcher | null;
+    newestId: number;
+    descMatches: LogEntry[];
+  } | null>(null);
+  const descRows = useMemo(() => {
     const trimmed = deferredTerm.trim();
     const singlePlainTerm = !!trimmed && !flags.regex && !flags.wholeWord && !trimmed.includes(" ");
-    const result = input.filter(
-      (entry) =>
-        (!level || entry.type === level) &&
-        !regex?.test(entry.payload) &&
-        (!trimmed ||
-          (singlePlainTerm
-            ? match.test(entry.payload) || match.test(entry.type) || match.test(entry.time)
-            : match.test(`${entry.time} ${entry.type} ${entry.payload}`))),
-    );
-    return prefs.ascending ? result.reverse() : result;
-  }, [input, match, deferredTerm, flags.regex, flags.wholeWord, level, regex, prefs.ascending]);
+    const predicate = (entry: LogEntry) =>
+      (!level || entry.type === level) &&
+      !regex?.test(entry.payload) &&
+      (!trimmed ||
+        (singlePlainTerm
+          ? match.test(entry.payload) || match.test(entry.type) || match.test(entry.time)
+          : match.test(`${entry.time} ${entry.type} ${entry.payload}`)));
+    const cacheKey = `${paused ? "p" : "l"}\0${level}\0${trimmed}\0${flags.regex ? 1 : 0}\0${flags.matchCase ? 1 : 0}\0${flags.wholeWord ? 1 : 0}`;
+    const cache = filterCacheRef.current;
+    if (
+      !paused &&
+      cache &&
+      cache.key === cacheKey &&
+      cache.match === match &&
+      cache.regex === regex &&
+      input.length > 0
+    ) {
+      const oldestId = (input[input.length - 1] as LogEntry).id;
+      const headMatches: LogEntry[] = [];
+      let reachedPrev = false;
+      for (let i = 0; i < input.length; i++) {
+        const entry = input[i] as LogEntry;
+        if (entry.id <= cache.newestId) {
+          reachedPrev = true;
+          break;
+        }
+        if (predicate(entry)) headMatches.push(entry);
+      }
+      if (reachedPrev) {
+        let tailEnd = cache.descMatches.length;
+        while (tailEnd > 0 && (cache.descMatches[tailEnd - 1] as LogEntry).id < oldestId) {
+          tailEnd--;
+        }
+        const nextDesc =
+          headMatches.length === 0 && tailEnd === cache.descMatches.length
+            ? cache.descMatches
+            : headMatches.length === 0
+              ? cache.descMatches.slice(0, tailEnd)
+              : tailEnd === cache.descMatches.length
+                ? headMatches.concat(cache.descMatches)
+                : headMatches.concat(cache.descMatches.slice(0, tailEnd));
+        filterCacheRef.current = {
+          key: cacheKey,
+          match,
+          regex,
+          newestId: (input[0] as LogEntry).id,
+          descMatches: nextDesc,
+        };
+        return nextDesc;
+      }
+    }
+    const result = input.filter(predicate);
+    filterCacheRef.current = {
+      key: cacheKey,
+      match,
+      regex,
+      newestId: input[0]?.id ?? 0,
+      descMatches: result,
+    };
+    return result;
+  }, [
+    input,
+    paused,
+    match,
+    deferredTerm,
+    flags.regex,
+    flags.matchCase,
+    flags.wholeWord,
+    level,
+    regex,
+  ]);
+  const rows = useMemo(
+    () => (prefs.ascending ? descRows.slice().reverse() : descRows),
+    [descRows, prefs.ascending],
+  );
   const scroll = useRef<HTMLDivElement>(null),
     followTail = useRef(true),
     pendingAnchor = useRef<ScrollAnchor<number> | null>(null),
@@ -157,6 +330,10 @@ export default function Logs() {
     rowsRef = useRef(rows),
     listRowHeight = useRef(logRowHeight(false));
   rowsRef.current = rows;
+  const inspectLog = useCallback((id: number, opener: HTMLElement) => {
+    const found = rowsRef.current.find((entry) => entry.id === id);
+    if (found) setSelection({ item: found, opener });
+  }, []);
   const virtual = useVirtualizer({
     count: rows.length,
     getScrollElement: () => scroll.current,
@@ -558,18 +735,14 @@ export default function Logs() {
           ) : null
         }
         footer={
-          <StreamStatus status={logStream.status} paused={!!paused}>
-            <span data-testid="log-count" data-count={input.length}>
-              {filtering && <>{t("logs.matchedPrefix", { count: formatNumber(rows.length) })} / </>}
-              {t("logs.totalCount", { count: formatNumber(input.length) })}
-              {pausedDelta > 0 && (
-                <span className="log-paused-delta">
-                  {" "}
-                  {t("logs.pausedDelta", { count: formatNumber(pausedDelta) })}
-                </span>
-              )}
-            </span>
-          </StreamStatus>
+          <LogStreamFooter
+            backend={backend}
+            cap={cap}
+            pausedAtTotal={paused?.atTotal ?? null}
+            filtering={filtering}
+            matchedCount={rows.length}
+            totalCount={input.length}
+          />
         }
         ref={scroll}
         onWheel={clearPendingEnd}
@@ -623,27 +796,19 @@ export default function Logs() {
               const entry = rows[slot.index];
               if (!entry) return null;
               return (
-                <Button
-                  focus="inset"
-                  variant="plain"
-                  data-index={slot.index}
-                  ref={virtual.measureElement}
-                  type="button"
-                  className={logRowClass(prefs.logCards)}
+                <LogVirtualRow
                   key={slot.key}
-                  data-log-id={entry.id}
-                  style={{
-                    transform: `translateY(${slot.start}px)`,
-                  }}
-                  onClick={(event) => setSelection({ item: entry, opener: event.currentTarget })}
-                >
-                  <LogRowContent
-                    level={entry.type}
-                    time={<LogText text={entry.time} expression={expression} />}
-                    type={<LogText text={entry.type} expression={expression} />}
-                    payload={<LogText text={entry.payload} expression={expression} />}
-                  />
-                </Button>
+                  id={entry.id}
+                  index={slot.index}
+                  start={slot.start}
+                  time={entry.time}
+                  type={entry.type}
+                  payload={entry.payload}
+                  logCards={prefs.logCards}
+                  expression={expression}
+                  measureElement={virtual.measureElement}
+                  onInspect={inspectLog}
+                />
               );
             })}
           </div>

@@ -61,13 +61,15 @@ export function previewProfileActivation(
   profile: string,
   keepChain: boolean,
   signal?: AbortSignal,
+  omitFullYaml = false,
 ) {
   if (!backend.managed) throw Error(tr("console.unsupportedPublish"));
   if (!live?.version) throw Error(tr("app.profiles.readStateFirst"));
   const preserveChain = keepChain && profile === live.profile;
+  const req = sourceRequest(backend);
   return value(
     api.POST("/backends/{backend}/state/preview", {
-      ...sourceRequest(backend),
+      ...(omitFullYaml ? { params: { ...req.params, query: { omitFullYaml: true } } } : req),
       body: {
         expectedVersion: live.version,
         profile,

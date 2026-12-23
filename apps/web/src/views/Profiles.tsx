@@ -478,9 +478,11 @@ export default function Profiles() {
               description={t("profileView.previewPublishDesc")}
               preview={target.preview}
               loading={target.loading}
+              fullYamlLoading={target.fullYamlLoading}
               error={target.error}
               confirmLabel={t("profileView.confirmPublish")}
               confirmBusy={activation.activating !== "" || actions.busy}
+              onRequestFullYaml={activation.loadActivationFullYaml}
               onClose={() => {
                 activation.diffAbort.current?.abort();
                 activation.setDiffTarget(null);

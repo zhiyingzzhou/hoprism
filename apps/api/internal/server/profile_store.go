@@ -218,7 +218,7 @@ func (s *Server) prepareProfile(ctx context.Context, id string, input contract.P
 	}
 	dnsPolicy := providerDNSPolicy(obj(source["dns"]))
 	var trace []contract.ScriptEntry
-	cfg, err := normalizeProfile(ctx, controller.scriptSlots, input, source, trusted, settings, global, &trace)
+	cfg, err := normalizeProfilePooled(ctx, controller.jsPool, controller.scriptSlots, input, source, trusted, settings, global, &trace)
 	if err != nil {
 		return entry, summary, err
 	}
@@ -319,6 +319,15 @@ func profileFailurePatch(profile contract.Profile, status string) string {
 }
 
 func (s *Server) profiles() ([]contract.Profile, error) {
+	if ws, err := s.currentWorkspace(); err == nil {
+		entry := ws.profilesByBackend[s.instanceID()]
+		if entry == nil {
+			return []contract.Profile{}, nil
+		}
+		out := make([]contract.Profile, len(entry.items))
+		copy(out, entry.items)
+		return out, nil
+	}
 	out := []contract.Profile{}
 	rows, err := s.reader().Query(`SELECT summary, CASE WHEN json_extract(summary,'$.remote') AND json_extract(summary,'$.host') IS NULL THEN coalesce(json_extract(input,'$.url'),'') ELSE '' END FROM profiles LEFT JOIN (SELECT value AS profile_id, MIN(CAST(key AS INTEGER)) AS rank FROM json_each((SELECT value FROM kv WHERE k=?)) WHERE type='text' GROUP BY value) ON profile_id=profiles.id WHERE backend=? ORDER BY rank IS NULL, rank, json_extract(summary,'$.updated') DESC, profiles.id`, s.libraryKey("profile-order"), s.instanceID())
 	if err != nil {
@@ -347,7 +356,19 @@ func (s *Server) profiles() ([]contract.Profile, error) {
 }
 
 func (s *Server) ListProfiles(w http.ResponseWriter, r *http.Request, backend string, _ contract.ListProfilesParams) {
-	out, err := s.forBackend(backend).profiles()
+	scoped := s.forBackend(backend)
+	if ws, err := scoped.currentWorkspace(); err == nil {
+		entry := ws.profilesByBackend[scoped.instanceID()]
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+		if entry == nil || len(entry.jsonBytes) == 0 {
+			_, _ = w.Write([]byte("[]"))
+			return
+		}
+		_, _ = w.Write(entry.jsonBytes)
+		return
+	}
+	out, err := scoped.profiles()
 	if err != nil {
 		problem.WriteLocalizedError(w, r, http.StatusInternalServerError, "读取订阅失败", "Failed to list profiles.", err)
 		return
@@ -513,10 +534,30 @@ func (s *Server) EditProfile(w http.ResponseWriter, r *http.Request, backend, id
 		return
 	}
 
+	preserveOnly := ptr(input.PreserveContent)
 	fetch, revErr := applyProfileEditRevision(&input, stored, rawInput, rawConfig)
 	if revErr != nil {
 		problem.WriteErr(w, r, http.StatusConflict, revErr)
 		return
+	}
+
+	baselineToken := profileRevisionToken(stored, rawInput, rawConfig)
+	if preserveOnly && !fetch && len(rawConfig) > 0 {
+		if fastErr := scoped.tryFastMetadataEdit(r, backend, id, input, rawConfig, baselineToken, expectedGen, expectedSource); fastErr == nil {
+			problem.WriteJSON(w, http.StatusNoContent, nil)
+			return
+		} else if !errors.Is(fastErr, errFastEditSkipped) {
+			if errors.Is(fastErr, sql.ErrNoRows) {
+				problem.WriteCoded(w, r, http.StatusNotFound, "PROFILE_NOT_FOUND", "没有此订阅", "Profile not found.")
+				return
+			}
+			if errors.Is(fastErr, errProfileConflict) || errors.Is(fastErr, errGenerationChanged) || errors.Is(fastErr, problem.ErrSourceChanged) {
+				problem.WriteErr(w, r, http.StatusConflict, fastErr)
+				return
+			}
+			subscription.WriteFailure(w, r, fastErr)
+			return
+		}
 	}
 
 	ctx, cancel := profileRequestContext(w, r)
@@ -527,7 +568,6 @@ func (s *Server) EditProfile(w http.ResponseWriter, r *http.Request, backend, id
 		return
 	}
 
-	baselineToken := profileRevisionToken(stored, rawInput, rawConfig)
 	if err := scoped.withDBCommitLock(expectedGen, backend, expectedSource, true, func() error {
 		if err := scoped.storeProfileRevision(ctx, entry, baselineToken); err != nil {
 			return err
@@ -570,6 +610,90 @@ func (s *Server) editProfile(ctx context.Context, id string, input contract.Prof
 	}
 	baseline := profileRevisionToken(stored, rawInput, rawConfig)
 	return s.withRequestCommit(ctx, func() error { return s.storeProfileRevision(ctx, entry, baseline) })
+}
+
+var errFastEditSkipped = errors.New("fast metadata edit skipped")
+
+func (s *Server) tryFastMetadataEdit(
+	r *http.Request,
+	backend, id string,
+	input contract.ProfileInput,
+	rawConfig []byte,
+	baselineToken string,
+	expectedGen string,
+	expectedSource *string,
+) error {
+	if len(input.Name) > 160 || len(ptr(input.Desc)) > 2048 || input.Interval < 0 || input.Interval > 525600 {
+		return problem.NewLocalizedError("INVALID_PROFILE_META", "", "名称或更新间隔无效", "Invalid profile name or refresh interval.")
+	}
+	if input.Url != "" && !netutil.ValidHTTPURL(input.Url) {
+		return subscription.SourceIssueLocalized(contract.SourceURL, "", "订阅链接无效，请填写完整的 HTTP 或 HTTPS 地址，不带用户名或片段。", "Invalid subscription URL; enter a complete HTTP or HTTPS address without credentials or fragments.")
+	}
+	options := ptr(input.Option)
+	if ptr(options.TimeoutSeconds) < 0 || ptr(options.TimeoutSeconds) > maxProfileTimeoutSeconds || len(ptr(options.UserAgent)) > 512 || strings.ContainsAny(ptr(options.UserAgent), "\r\n") || (ptr(options.WithProxy) && ptr(options.SelfProxy)) {
+		return problem.NewLocalizedError("INVALID_FETCH_OPTIONS", "", "订阅下载选项无效（超时范围 1–300 秒；代理选项互斥）", "Invalid subscription fetch options (timeout 1–300s; proxy options are mutually exclusive).")
+	}
+	if strings.TrimSpace(input.Name) == "" {
+		return errFastEditSkipped
+	}
+	if input.Option != nil && options.AllowAutoUpdate != nil && input.Interval == 0 {
+		input.Interval = 1440
+	}
+	newInput, err := json.Marshal(input)
+	if err != nil {
+		return err
+	}
+	return s.withDBCommitLock(expectedGen, backend, expectedSource, true, func() error {
+		var prevSummaryRaw, prevInputRaw, prevConfigRaw []byte
+		if qErr := s.reader().QueryRowContext(r.Context(), `SELECT summary, input, config FROM profiles WHERE backend=? AND id=?`, s.instanceID(), id).Scan(&prevSummaryRaw, &prevInputRaw, &prevConfigRaw); qErr != nil {
+			return qErr
+		}
+		var prevInput contract.ProfileInput
+		if json.Unmarshal(prevInputRaw, &prevInput) != nil {
+			return errFastEditSkipped
+		}
+		if profileRevisionToken(prevInput, prevInputRaw, prevConfigRaw) != baselineToken {
+			return errProfileConflict
+		}
+		var meta storedProfile
+		if json.Unmarshal(prevSummaryRaw, &meta) != nil {
+			return errFastEditSkipped
+		}
+		updated := time.Now().UTC()
+		meta.Name = input.Name
+		meta.Desc = input.Desc
+		meta.Remote = input.Url != ""
+		meta.Interval = input.Interval
+		meta.AutoUpdate = options.AllowAutoUpdate
+		meta.Updated = updated.Format(time.RFC3339Nano)
+		meta.Status = "ready"
+		meta.NextUpdate = profileNextAfter(meta.Profile, updated)
+		if input.Url != "" {
+			if address, parseErr := url.Parse(input.Url); parseErr == nil {
+				host := address.Host
+				meta.Host = &host
+			}
+			if prevInput.Url != input.Url {
+				meta.Usage = nil
+				meta.Home = nil
+			}
+		} else {
+			meta.Host = nil
+			meta.Usage = nil
+			meta.Home = nil
+		}
+		meta.DraftHash = profileDigest(newInput, prevConfigRaw)
+		newSummary, mErr := json.Marshal(meta)
+		if mErr != nil {
+			return mErr
+		}
+		if _, uErr := s.db.ExecContext(r.Context(), `UPDATE profiles SET input=?, summary=? WHERE backend=? AND id=?`, newInput, newSummary, s.instanceID(), id); uErr != nil {
+			return uErr
+		}
+		s.recordAudit(r, "profile.edit", backend, id, "ok", "{}")
+		_ = rawConfig
+		return nil
+	})
 }
 
 func (s *Server) storeProfileRevision(ctx context.Context, entry profileRecord, baseline string) error {

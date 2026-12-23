@@ -50,19 +50,19 @@ export function RuleTesterDialog({ rules, close }: { rules: IndexedRule[]; close
   }, [query]);
   const mounted = useMountedRef();
   const dns = useRequestController(backend.sourceVersion);
-  const result = useMemo(
+  const matcherRules = useMemo(
     () =>
-      evaluateRules(
-        rules.map((r) => ({
-          type: r.type,
-          payload: r.payload ?? "",
-          proxy: r.proxy,
-          disabled: r.disabled || r.extra?.disabled,
-        })),
-        settledQuery,
-        { backendKind: backend.kind },
-      ),
-    [rules, settledQuery, backend.kind],
+      rules.map((r) => ({
+        type: r.type,
+        payload: r.payload ?? "",
+        proxy: r.proxy,
+        disabled: r.disabled || r.extra?.disabled,
+      })),
+    [rules],
+  );
+  const result = useMemo(
+    () => evaluateRules(matcherRules, settledQuery, { backendKind: backend.kind }),
+    [matcherRules, settledQuery, backend.kind],
   );
 
   async function resolveDns() {

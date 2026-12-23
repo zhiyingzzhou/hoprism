@@ -46,23 +46,76 @@ async function openFilterWorkload(page, lab) {
   };
 }
 
-function summarizeSnapshots(frames, sends) {
-  return frames.map(({ receivedAt, payload }, index) => {
-    const { connections, uploadTotal, downloadTotal } = JSON.parse(payload);
+function summarizeSnapshots(frames, sends, startIndex = 0) {
+  const byId = new Map();
+  let uploadTotal = 0;
+  let downloadTotal = 0;
+  let orderedIds = [];
+  const all = [];
+  for (let index = 0; index < frames.length; index++) {
+    const { receivedAt, payload } = frames[index];
+    const parsed = JSON.parse(payload);
+    const wireBytes = Buffer.byteLength(payload, "utf8");
+    if (parsed.delta === true) {
+      if (typeof parsed.uploadTotal === "number") uploadTotal = parsed.uploadTotal;
+      if (typeof parsed.downloadTotal === "number") downloadTotal = parsed.downloadTotal;
+      if (parsed.connections === null) {
+        byId.clear();
+        orderedIds = [];
+      } else {
+        if (parsed.reset === true) {
+          byId.clear();
+          orderedIds = [];
+        }
+        if (Array.isArray(parsed.connections)) {
+          for (const rec of parsed.connections) {
+            if (!byId.has(rec.id)) orderedIds.push(rec.id);
+            byId.set(rec.id, rec);
+          }
+        }
+        if (parsed.reset !== true && Array.isArray(parsed.updated)) {
+          for (const [id, up, down] of parsed.updated) {
+            const existing = byId.get(id);
+            if (existing) {
+              existing.upload = up;
+              existing.download = down;
+            }
+          }
+        }
+        if (parsed.reset !== true && Array.isArray(parsed.removed)) {
+          const removedSet = new Set(parsed.removed);
+          for (const id of removedSet) byId.delete(id);
+          orderedIds = orderedIds.filter((id) => !removedSet.has(id));
+        }
+      }
+    } else {
+      uploadTotal = parsed.uploadTotal;
+      downloadTotal = parsed.downloadTotal;
+      byId.clear();
+      orderedIds = [];
+      for (const rec of parsed.connections ?? []) {
+        byId.set(rec.id, rec);
+        orderedIds.push(rec.id);
+      }
+    }
+    if (index < startIndex) continue;
     const sentAt = sends.get(uploadTotal);
     expect(sentAt, "Match the received snapshot to the replay controller send").toBeDefined();
-    return {
-      intervalMs: index ? receivedAt - frames[index - 1].receivedAt : null,
+    const firstRecord = orderedIds.length ? byId.get(orderedIds[0]) : undefined;
+    all.push({
+      intervalMs: all.length ? receivedAt - frames[index - 1].receivedAt : null,
       sentAt,
-      count: connections?.length ?? 0,
-      orderedFixtureIds:
-        connections?.every((record, offset) => record.id === idOf(offset)) ?? false,
+      wireBytes,
+      isDelta: parsed.delta === true,
+      count: byId.size,
+      orderedFixtureIds: orderedIds.every((id, offset) => id === idOf(offset)),
       uploadTotal,
       downloadTotal,
-      firstUpload: connections?.[0]?.upload,
-      firstDownload: connections?.[0]?.download,
-    };
-  });
+      firstUpload: firstRecord?.upload,
+      firstDownload: firstRecord?.download,
+    });
+  }
+  return all;
 }
 
 function expectLiveSnapshots(snapshots, totalsBefore, totalsAfter) {
@@ -85,6 +138,9 @@ function expectLiveSnapshots(snapshots, totalsBefore, totalsAfter) {
   for (const [index, frame] of snapshots.entries()) {
     expect(frame.count).toBe(snapshotSize);
     expect(frame.orderedFixtureIds).toBe(true);
+    if (frame.isDelta) {
+      expect(frame.wireBytes).toBeLessThan(500_000);
+    }
     if (index === 0) continue;
     const previous = snapshots[index - 1];
     expect(frame.uploadTotal - previous.uploadTotal).toBe(24_000);
@@ -208,7 +264,7 @@ for (const { name, metric, rate, exact } of [
       samples.push({ resultCount: search.count, ms: await measureInput(page, search) });
       await delay([73, 101, 47, 83][i % 4]);
     }
-    const downstream = summarizeSnapshots(frames.slice(downstreamBefore), sends);
+    const downstream = summarizeSnapshots(frames, sends, downstreamBefore);
     const totalsAfter = await totals.textContent();
     const ordered = samples.map((sample) => sample.ms).toSorted((left, right) => left - right);
     const p95 = ordered[Math.ceil(ordered.length * 0.95) - 1];

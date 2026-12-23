@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useVirtualizer } from "@tanstack/react-virtual";
+import { useMemo, useRef, useState } from "react";
 import { LoadingSkeleton, SkeletonBlock } from "@/components/LoadingSkeleton";
 import { Empty, Issue } from "@/components/panel/Empty";
 import { Segmented } from "@/components/panel/Segmented";
@@ -28,9 +29,11 @@ export function YamlDiffDialog({
   description,
   preview,
   loading,
+  fullYamlLoading = false,
   error,
   confirmLabel,
   confirmBusy,
+  onRequestFullYaml,
   onClose,
   onConfirm,
 }: {
@@ -39,17 +42,50 @@ export function YamlDiffDialog({
   description?: string;
   preview: Models["PublicationPreview"] | null;
   loading: boolean;
+  fullYamlLoading?: boolean;
   error: Error | null;
   confirmLabel: string;
   confirmBusy?: boolean;
+  onRequestFullYaml?: () => void;
   onClose: () => void;
   onConfirm: () => void;
 }) {
   const [mode, setMode] = useState<ViewMode>("diff");
   const { t } = useI18n();
+  const scrollRef = useRef<HTMLDivElement>(null);
   const summary = preview?.summary;
   const hasChanges = Boolean(preview?.unifiedDiff);
-  const diffLines = preview?.unifiedDiff ? preview.unifiedDiff.split("\n") : [];
+  const diffLines = useMemo(
+    () => (preview?.unifiedDiff ? preview.unifiedDiff.split("\n") : []),
+    [preview?.unifiedDiff],
+  );
+  const fullText =
+    mode === "candidate" ? (preview?.candidateYaml ?? "") : (preview?.currentYaml ?? "");
+  const fullLines = useMemo(
+    () => (mode !== "diff" && fullText ? fullText.split("\n") : []),
+    [mode, fullText],
+  );
+  const activeLines = mode === "diff" ? diffLines : fullLines;
+  const virtual = useVirtualizer({
+    count: activeLines.length,
+    getScrollElement: () => scrollRef.current,
+    estimateSize: () => 20,
+    overscan: 20,
+  });
+  const handleModeChange = (next: ViewMode) => {
+    setMode(next);
+    if (
+      next !== "diff" &&
+      preview &&
+      !preview.candidateYaml &&
+      !preview.currentYaml &&
+      onRequestFullYaml
+    ) {
+      onRequestFullYaml();
+    }
+    scrollRef.current?.scrollTo({ top: 0 });
+  };
+  const showFullLoading = mode !== "diff" && fullYamlLoading && !fullText;
 
   return (
     <DialogFrame
@@ -110,7 +146,7 @@ export function YamlDiffDialog({
               aria-label={t("diff.ariaView")}
               size="sm"
               value={mode}
-              onChange={setMode}
+              onChange={handleModeChange}
               options={[
                 { value: "diff", label: t("diff.view") },
                 { value: "candidate", label: t("diff.candidate") },
@@ -119,41 +155,76 @@ export function YamlDiffDialog({
             />
           </div>
 
-          <ScrollArea axis="both" viewportClassName="max-h-[55dvh] surface-inset">
+          <ScrollArea
+            axis="both"
+            viewportRef={scrollRef}
+            viewportClassName="max-h-[55dvh] surface-inset"
+          >
             {mode === "diff" ? (
               hasChanges ? (
-                <pre className="p-3 font-mono text-xs leading-5">
-                  {(() => {
-                    let cursor = 0;
-                    return diffLines.map((line, idx) => {
-                      const key = `${cursor}:${line}`;
-                      cursor += line.length + 1;
-                      const cls =
-                        line.startsWith("+++") || line.startsWith("---")
-                          ? "text-muted-foreground font-semibold"
-                          : line.startsWith("@@")
-                            ? "bg-primary/10 text-primary-text block px-1 -mx-1 rounded"
-                            : line.startsWith("+")
-                              ? "bg-success/12 text-success-text block px-1 -mx-1"
-                              : line.startsWith("-")
-                                ? "bg-destructive/12 text-destructive-text block px-1 -mx-1"
-                                : "text-foreground/85";
-                      return (
-                        <span key={key} className={cls}>
-                          {line}
-                          {idx < diffLines.length - 1 ? "\n" : ""}
-                        </span>
-                      );
-                    });
-                  })()}
+                <pre
+                  className="relative min-w-max p-3 font-mono text-xs leading-5"
+                  style={{ height: virtual.getTotalSize() + 24 }}
+                >
+                  {virtual.getVirtualItems().map((slot) => {
+                    const line = diffLines[slot.index] ?? "";
+                    const cls =
+                      line.startsWith("+++") || line.startsWith("---")
+                        ? "text-muted-foreground font-semibold"
+                        : line.startsWith("@@")
+                          ? "bg-primary/10 text-primary-text rounded px-1 -mx-1"
+                          : line.startsWith("+")
+                            ? "bg-success/12 text-success-text px-1 -mx-1"
+                            : line.startsWith("-")
+                              ? "bg-destructive/12 text-destructive-text px-1 -mx-1"
+                              : "text-foreground/85";
+                    return (
+                      <span
+                        key={slot.index}
+                        className={`block whitespace-pre h-5 ${cls}`}
+                        style={{
+                          position: "absolute",
+                          top: slot.start + 12,
+                          left: 12,
+                          right: 12,
+                        }}
+                      >
+                        {line}
+                      </span>
+                    );
+                  })}
                 </pre>
               ) : (
                 <Empty>{t("diff.noYamlDiff")}</Empty>
               )
-            ) : (
-              <pre className="p-3 font-mono text-xs leading-5 whitespace-pre text-foreground/90">
-                {mode === "candidate" ? preview.candidateYaml : preview.currentYaml}
+            ) : showFullLoading ? (
+              <LoadingSkeleton kind="list" label={t("diff.loading")}>
+                <div className="grid gap-2 p-3">
+                  <SkeletonBlock className="h-5 w-1/2" />
+                  <SkeletonBlock className="h-40 w-full" />
+                </div>
+              </LoadingSkeleton>
+            ) : fullLines.length > 0 ? (
+              <pre
+                className="relative min-w-max p-3 font-mono text-xs leading-5 text-foreground/90"
+                style={{ height: virtual.getTotalSize() + 24 }}
+              >
+                {virtual.getVirtualItems().map((slot) => (
+                  <span
+                    key={slot.index}
+                    className="block whitespace-pre h-5"
+                    style={{
+                      position: "absolute",
+                      top: slot.start + 12,
+                      left: 12,
+                    }}
+                  >
+                    {fullLines[slot.index] ?? ""}
+                  </span>
+                ))}
               </pre>
+            ) : (
+              <pre className="p-3 font-mono text-xs leading-5 whitespace-pre text-foreground/90" />
             )}
           </ScrollArea>
           <p className="text-xs text-muted-foreground">{t("diff.readonlyNote")}</p>

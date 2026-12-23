@@ -22,8 +22,10 @@ type overviewBackendSnapshot struct {
 	expiringSoonCount    int
 	drafts               map[string]string
 	state                contract.State
-	baseline             string
+	hasBaseline          bool
+	baselineDigest       string
 	artifact             confirmedPublication
+	hasArtifactContent   bool
 	uncertain            string
 	baselineProof        string
 	baselineProofInvalid bool
@@ -56,6 +58,67 @@ func (s *Server) BackendsOverview(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) loadOverviewSnapshots(ctx context.Context, nowUnix, soonCutoff int64) ([]*overviewBackendSnapshot, int, error) {
+	if ws, err := s.currentWorkspace(); err == nil {
+		principal := requestPrincipal(ctx)
+		snapshots := make([]*overviewBackendSnapshot, 0, len(ws.backendsOrder))
+		for _, id := range ws.backendsOrder {
+			rec := ws.backends[id]
+			if rec == nil || rec.corruptErr {
+				return nil, http.StatusInternalServerError, problem.NewLocalizedError("BACKEND_CORRUPT", "", "实例记录无法读取", "Stored controller record could not be parsed.")
+			}
+			if principal != nil && !principal.CanReadBackend(id) {
+				continue
+			}
+			if rec.decodeErr != nil {
+				return nil, http.StatusInternalServerError, problem.NewLocalizedError("CREDENTIALS_DECRYPT_FAILED", "", "无法解密实例凭据", "Failed to decrypt controller credentials.")
+			}
+			ep := rec.ep
+			if ep.Managed {
+				if bd := ws.baseDigestByBackend[id]; bd != nil && bd.baselineDecodeErr != nil {
+					return nil, http.StatusInternalServerError, problem.NewLocalizedError("CREDENTIALS_DECRYPT_FAILED", "", "无法解密实例配置", "Failed to decrypt controller configuration.")
+				}
+				if pd := ws.pubDigestByBackend[id]; pd != nil && pd.artifactDecodeErr != nil {
+					return nil, http.StatusInternalServerError, problem.NewLocalizedError("CREDENTIALS_DECRYPT_FAILED", "", "无法解密实例配置", "Failed to decrypt controller configuration.")
+				}
+			}
+			snap := &overviewBackendSnapshot{
+				ep:                   ep,
+				drafts:               map[string]string{},
+				state:                contract.State{Hops: []contract.Hop{}},
+				uncertain:            ws.uncertainByBackend[id],
+				baselineProof:        ws.baseProofByBackend[id],
+				baselineProofInvalid: ws.baseProofInvalid[id],
+			}
+			if st, ok := ws.stateByBackend[id]; ok {
+				snap.state = st
+			}
+			if enh, ok := ws.enhByBackend[id]; ok {
+				snap.unifiedDelay = enh.UnifiedDelay
+			}
+			if pl := ws.profilesByBackend[id]; pl != nil {
+				snap.profileCount = len(pl.items)
+				snap.refreshErrorCount = pl.errCount
+				snap.drafts = pl.drafts
+				for _, exp := range pl.usages {
+					if exp > nowUnix && exp <= soonCutoff {
+						snap.expiringSoonCount++
+					}
+				}
+			}
+			if ep.Managed {
+				if bd := ws.baseDigestByBackend[id]; bd != nil {
+					snap.hasBaseline = bd.hasBaseline
+					snap.baselineDigest = bd.baselineDigest
+				}
+				if pd := ws.pubDigestByBackend[id]; pd != nil {
+					snap.artifact = pd.artifactRaw
+					snap.hasArtifactContent = pd.hasArtifactContent
+				}
+			}
+			snapshots = append(snapshots, snap)
+		}
+		return snapshots, http.StatusOK, nil
+	}
 	s.lifecycle.RLock()
 	defer s.lifecycle.RUnlock()
 	s.bindings.RLock()
@@ -180,8 +243,11 @@ func (s *Server) loadOverviewSnapshots(ctx context.Context, nowUnix, soonCutoff 
 						return nil, http.StatusInternalServerError, problem.NewLocalizedError("CREDENTIALS_DECRYPT_FAILED", "", "无法解密实例配置", "Failed to decrypt controller configuration.")
 					}
 					if prefix == "baseline" {
-						snap.baseline = view.Baseline
+						snap.hasBaseline = view.Baseline != ""
+						snap.baselineDigest = contentDigest(view.Baseline)
 					} else {
+						snap.hasArtifactContent = view.Artifact.Content != ""
+						view.Artifact.Content = ""
 						snap.artifact = view.Artifact
 					}
 				case "state", "uncertain", "profile-enhancements":
@@ -228,18 +294,25 @@ func (s *Server) inspectBackendHealth(r *http.Request, snap *overviewBackendSnap
 	}
 
 	state := snap.state
-	baseline := snap.baseline
+	hasBaseline := snap.hasBaseline
 	uncertain := snap.uncertain
 	baselineProof := snap.baselineProof
 	artifact := snap.artifact
 	baselineProofInvalid := snap.baselineProofInvalid
 
-	if state.Profile != "" && artifact.Content != "" {
-		view := publicationView{State: state, Baseline: baseline, Artifact: artifact, Drafts: snap.drafts, UnifiedDelay: snap.unifiedDelay}
-		item.PendingChanges = artifact.Draft != view.draft(state)
+	if state.Profile != "" && snap.hasArtifactContent {
+		draftDigest := func() string {
+			parts := []string{state.Profile, snap.drafts[state.Profile], snap.baselineDigest}
+			if snap.unifiedDelay != nil {
+				parts = append(parts, contentDigest("unified-delay", *snap.unifiedDelay))
+			}
+			for _, hop := range state.Hops {
+				parts = append(parts, hop.Profile, hop.Node, snap.drafts[hop.Profile])
+			}
+			return contentDigest(parts)
+		}()
+		item.PendingChanges = artifact.Draft != draftDigest
 	}
-	snap.baseline = ""
-	snap.artifact.Content = ""
 
 	probeCtx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
 	defer cancel()
@@ -266,7 +339,7 @@ func (s *Server) inspectBackendHealth(r *http.Request, snap *overviewBackendSnap
 	if verErr != nil {
 		msg := problem.LocalizeFromError(r, verErr)
 		item.Error = &msg
-		if ep.Managed && (uncertain != "" || state.Applied != "" || baseline != "" || baselineProofInvalid) {
+		if ep.Managed && (uncertain != "" || state.Applied != "" || hasBaseline || baselineProofInvalid) {
 			item.SyncStatus = "unknown"
 		}
 		return item
@@ -311,7 +384,7 @@ func (s *Server) inspectBackendHealth(r *http.Request, snap *overviewBackendSnap
 	switch {
 	case uncertain != "":
 		item.SyncStatus = "unknown"
-	case artifact.Proof == "" && baseline == "" && state.Applied == "":
+	case artifact.Proof == "" && !hasBaseline && state.Applied == "":
 		item.SyncStatus = "never-applied"
 	default:
 		var preloaded []byte
@@ -319,11 +392,30 @@ func (s *Server) inspectBackendHealth(r *http.Request, snap *overviewBackendSnap
 			preloaded = cfgRaw
 		}
 		if live, obsErr := observeCoreWithConfig(probeCtx, ep, preloaded); obsErr == nil {
+			var baselineText string
+			var artifactContent string
+			if hasBaseline && artifact.Proof != "" && !live.confirms(artifact.Proof) && snap.hasArtifactContent {
+				var raw []byte
+				if s.reader().QueryRowContext(probeCtx, `SELECT value FROM kv WHERE k=?`, "baseline:"+ep.Id).Scan(&raw) == nil {
+					var sealed string
+					if json.Unmarshal(raw, &sealed) == nil && sealed != "" {
+						baselineText, _ = s.openConfigText(sealed)
+					}
+				}
+			}
+			if hasBaseline && baselineText == "" {
+				baselineText = "present"
+			}
+			if snap.hasArtifactContent {
+				artifactContent = "present"
+			}
+			art := artifact
+			art.Content = artifactContent
 			view := publicationView{
 				State:         state,
-				Baseline:      baseline,
+				Baseline:      baselineText,
 				BaselineProof: baselineProof,
-				Artifact:      artifact,
+				Artifact:      art,
 				Uncertain:     uncertain,
 				Live:          live,
 			}

@@ -6,11 +6,53 @@ test("10k live connections rotate, drain, and refill while the searchable closed
   page,
   lab,
 }, info) => {
-  const nextSocket = page.waitForEvent("websocket", (socket) =>
-    new URL(socket.url()).pathname.endsWith("/stream/connections"),
-  );
+  let state = null;
+  const waiters = [];
+  const notifyWaiters = () => {
+    for (let i = waiters.length - 1; i >= 0; i--) {
+      if (waiters[i]()) waiters.splice(i, 1);
+    }
+  };
+  const applyWirePayload = (payload) => {
+    const parsed = JSON.parse(payload);
+    if (parsed.delta === true) {
+      if (parsed.connections === null) {
+        state = null;
+      } else {
+        if (parsed.reset === true || state === null) {
+          state = { byId: new Map(), order: [] };
+        }
+        if (Array.isArray(parsed.connections)) {
+          for (const rec of parsed.connections) {
+            if (!state.byId.has(rec.id)) state.order.push(rec.id);
+            state.byId.set(rec.id, rec);
+          }
+        }
+        if (parsed.reset !== true && Array.isArray(parsed.removed)) {
+          const removedSet = new Set(parsed.removed);
+          for (const id of removedSet) state.byId.delete(id);
+          state.order = state.order.filter((id) => !removedSet.has(id));
+        }
+      }
+    } else if (parsed.connections === null) {
+      state = null;
+    } else if (Array.isArray(parsed.connections)) {
+      const byId = new Map();
+      const order = [];
+      for (const rec of parsed.connections) {
+        byId.set(rec.id, rec);
+        order.push(rec.id);
+      }
+      state = { byId, order };
+    }
+    notifyWaiters();
+  };
+  page.on("websocket", (socket) => {
+    if (new URL(socket.url()).pathname.endsWith("/stream/connections")) {
+      socket.on("framereceived", ({ payload }) => applyWirePayload(payload));
+    }
+  });
   await openPage(page, lab, "/connections");
-  const wire = await nextSocket;
   const active = page.getByRole("button", { name: "活跃", exact: true });
   const closed = page.getByRole("button", { name: "已关闭", exact: true });
   const filter = page.getByTestId("connection-filter");
@@ -18,20 +60,26 @@ test("10k live connections rotate, drain, and refill while the searchable closed
   const phases = [];
 
   async function observe(first, count, closedCount) {
-    let ids;
-    const incoming = wire.waitForEvent("framereceived", ({ payload }) => {
-      const { connections } = JSON.parse(payload);
-      if (
-        count === 0
-          ? connections !== null
-          : connections?.length !== count || connections[0]?.id !== idOf(first)
-      )
-        return false;
-      ids = new Set((connections ?? []).map((entry) => entry.id));
-      return true;
-    });
+    const matches = () =>
+      count === 0
+        ? state === null
+        : state !== null && state.order.length === count && state.order[0] === idOf(first);
     if (phases.length) lab.replay.replaceConnections(first, count);
-    await incoming;
+    if (!matches()) {
+      await new Promise((resolve, reject) => {
+        const timer = setTimeout(
+          () => reject(new Error(`Timed out waiting for first=${first} count=${count}`)),
+          15_000,
+        );
+        waiters.push(() => {
+          if (!matches()) return false;
+          clearTimeout(timer);
+          resolve();
+          return true;
+        });
+      });
+    }
+    const ids = new Set(state ? state.order : []);
     expect(ids.size).toBe(count);
     expect([...ids].every((id, offset) => id === idOf(first + offset))).toBe(true);
     await expect(active).toHaveText(`活跃 ${count}`);

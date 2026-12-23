@@ -47,6 +47,9 @@ type ParsedLogMeta struct {
 
 // ParseLogFrameMeta parses log level and seq/time presence from a raw log frame.
 func ParseLogFrameMeta(raw []byte, kind string) ParsedLogMeta {
+	if fast, ok := ParseLogFrameMetaFast(raw, kind); ok {
+		return fast
+	}
 	var meta struct {
 		Ring json.RawMessage `json:"ringId"`
 		Type string          `json:"type"`
@@ -76,8 +79,19 @@ func ParseLogFrameMeta(raw []byte, kind string) ParsedLogMeta {
 	}
 }
 
+// logSlot is completely pointer-free so the Go GC never scans retained log entries.
+type logSlot struct {
+	seq    uint64
+	offset uint32
+	length uint32
+}
+
 type ringBucket struct {
-	items    []LogRecord
+	slots    []logSlot
+	slab     []byte
+	slabHead int
+	slabTail int
+	slabUsed int
 	head     int
 	count    int
 	bytes    int
@@ -96,60 +110,120 @@ func (b *ringBucket) popFront() {
 	if b.count == 0 {
 		return
 	}
-	evicted := b.items[b.head]
-	b.items[b.head] = LogRecord{}
-	b.bytes -= len(evicted.Encoded)
-	b.head = (b.head + 1) % len(b.items)
+	evicted := b.slots[b.head]
+	b.bytes -= int(evicted.length)
+	b.slabUsed -= int(evicted.length)
+	b.slabHead = int(evicted.offset) + int(evicted.length)
+	if len(b.slab) > 0 && b.slabHead >= len(b.slab) {
+		b.slabHead = 0
+	}
+	b.head = (b.head + 1) % len(b.slots)
 	b.count--
+	if b.count == 0 {
+		b.slabHead = 0
+		b.slabTail = 0
+		b.slabUsed = 0
+	}
 }
 
-func (b *ringBucket) push(rec LogRecord) {
+func (b *ringBucket) ensureSlab() {
+	if b.slab == nil && b.maxBytes > 0 {
+		b.slab = make([]byte, b.maxBytes)
+	}
+}
+
+func (b *ringBucket) pushEncoded(seq uint64, encoded []byte) {
 	maxFrame := MaxBufferedLogFrameBytes
 	if b.maxBytes > 0 && b.maxBytes < maxFrame {
 		maxFrame = b.maxBytes
 	}
-	if b.maxCount <= 0 || len(rec.Encoded) > maxFrame {
+	n := len(encoded)
+	if b.maxCount <= 0 || n > maxFrame {
 		return
 	}
-	if b.count == len(b.items) {
-		if len(b.items) < b.maxCount {
-			nextCap := len(b.items) * 2
+	b.ensureSlab()
+	if b.count == len(b.slots) {
+		if len(b.slots) < b.maxCount {
+			nextCap := len(b.slots) * 2
 			if nextCap < 64 {
 				nextCap = 64
 			}
 			if nextCap > b.maxCount {
 				nextCap = b.maxCount
 			}
-			grown := make([]LogRecord, nextCap)
+			grown := make([]logSlot, nextCap)
 			for i := 0; i < b.count; i++ {
-				grown[i] = b.items[(b.head+i)%len(b.items)]
+				grown[i] = b.slots[(b.head+i)%len(b.slots)]
 			}
-			b.items = grown
+			b.slots = grown
 			b.head = 0
 		} else {
 			b.popFront()
 		}
 	}
-	tail := (b.head + b.count) % len(b.items)
-	b.items[tail] = rec
-	b.count++
-	b.bytes += len(rec.Encoded)
-	for b.count > b.maxCount || (b.maxBytes > 0 && b.bytes > b.maxBytes) {
+	for b.count >= b.maxCount || (b.maxBytes > 0 && b.bytes+n > b.maxBytes) {
 		b.popFront()
 	}
+	// Find contiguous space in slab; wrap to 0 if tail doesn't fit.
+	capSlab := len(b.slab)
+	for b.count > 0 {
+		if b.slabTail >= b.slabHead {
+			if capSlab-b.slabTail >= n {
+				break
+			}
+			if b.slabHead >= n {
+				b.slabTail = 0
+				break
+			}
+		} else if b.slabHead-b.slabTail >= n {
+			break
+		}
+		b.popFront()
+	}
+	if b.count == 0 {
+		b.slabHead = 0
+		b.slabTail = 0
+	}
+	off := b.slabTail
+	copy(b.slab[off:off+n], encoded)
+	b.slabTail = off + n
+	b.slabUsed += n
+	tail := (b.head + b.count) % len(b.slots)
+	b.slots[tail] = logSlot{
+		seq:    seq,
+		offset: uint32(off), // #nosec G115 -- bounded by maxBytes (<= 2 MiB).
+		length: uint32(n),   // #nosec G115 -- bounded by MaxBufferedLogFrameBytes (<= 2 MiB).
+	}
+	b.count++
+	b.bytes += n
 }
 
 func (b *ringBucket) clear() {
-	for i := 0; i < b.count; i++ {
-		b.items[(b.head+i)%len(b.items)] = LogRecord{}
-	}
 	b.head = 0
 	b.count = 0
 	b.bytes = 0
+	b.slabHead = 0
+	b.slabTail = 0
+	b.slabUsed = 0
 }
 
 func (b *ringBucket) at(i int) LogRecord {
-	return b.items[(b.head+i)%len(b.items)]
+	return b.recordAt(i, "")
+}
+
+func (b *ringBucket) seqAt(i int) uint64 {
+	return b.slots[(b.head+i)%len(b.slots)].seq
+}
+
+func (b *ringBucket) recordAt(i int, ringID string) LogRecord {
+	slot := b.slots[(b.head+i)%len(b.slots)]
+	encoded := make([]byte, slot.length)
+	copy(encoded, b.slab[slot.offset:slot.offset+slot.length])
+	return LogRecord{
+		RingID:  ringID,
+		Seq:     slot.seq,
+		Encoded: encoded,
+	}
 }
 
 // LogRing maintains bounded main and verbose log buffers with monotonic sequence numbers.
@@ -192,9 +266,9 @@ func (r *LogRing) AppendPreparsed(meta ParsedLogMeta, rawCopy []byte, ts string)
 	rec.Encoded = marshalEnrichedLogFrame(rec)
 	rec.Raw = nil
 	if meta.isVerbose {
-		r.verbose.push(rec)
+		r.verbose.pushEncoded(seq, rec.Encoded)
 	} else {
-		r.main.push(rec)
+		r.main.pushEncoded(seq, rec.Encoded)
 	}
 	r.mu.Unlock()
 	return rec
@@ -211,8 +285,8 @@ func (r *LogRing) Snapshot(since uint64, limit int) []LogRecord {
 	if total == 0 {
 		return nil
 	}
-	mi := sort.Search(r.main.count, func(i int) bool { return r.main.at(i).Seq > since })
-	vi := sort.Search(r.verbose.count, func(i int) bool { return r.verbose.at(i).Seq > since })
+	mi := sort.Search(r.main.count, func(i int) bool { return r.main.seqAt(i) > since })
+	vi := sort.Search(r.verbose.count, func(i int) bool { return r.verbose.seqAt(i) > since })
 	remaining := (r.main.count - mi) + (r.verbose.count - vi)
 	if remaining == 0 {
 		return nil
@@ -224,21 +298,26 @@ func (r *LogRing) Snapshot(since uint64, limit int) []LogRecord {
 	capSize := remaining - skip
 	out := make([]LogRecord, 0, capSize)
 	for mi < r.main.count && vi < r.verbose.count {
-		mRec := r.main.at(mi)
-		vRec := r.verbose.at(vi)
-		var next LogRecord
-		if mRec.Seq < vRec.Seq {
-			next = mRec
+		mSeq := r.main.seqAt(mi)
+		vSeq := r.verbose.seqAt(vi)
+		takeMain := mSeq < vSeq
+		if takeMain {
+			if skip > 0 {
+				skip--
+				mi++
+				continue
+			}
+			out = append(out, r.main.recordAt(mi, r.id))
 			mi++
 		} else {
-			next = vRec
+			if skip > 0 {
+				skip--
+				vi++
+				continue
+			}
+			out = append(out, r.verbose.recordAt(vi, r.id))
 			vi++
 		}
-		if skip > 0 {
-			skip--
-			continue
-		}
-		out = append(out, next)
 	}
 	for mi < r.main.count {
 		if skip > 0 {
@@ -246,7 +325,7 @@ func (r *LogRing) Snapshot(since uint64, limit int) []LogRecord {
 			mi++
 			continue
 		}
-		out = append(out, r.main.at(mi))
+		out = append(out, r.main.recordAt(mi, r.id))
 		mi++
 	}
 	for vi < r.verbose.count {
@@ -255,7 +334,7 @@ func (r *LogRing) Snapshot(since uint64, limit int) []LogRecord {
 			vi++
 			continue
 		}
-		out = append(out, r.verbose.at(vi))
+		out = append(out, r.verbose.recordAt(vi, r.id))
 		vi++
 	}
 	return out

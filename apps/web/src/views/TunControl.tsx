@@ -1,8 +1,9 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { RefreshCw, Settings } from "lucide-react";
-import { useId, useState } from "react";
+import { lazy, useId, useState } from "react";
 import { useConfirmation } from "@/components/Confirmation";
 import { LoadingSkeleton, SkeletonBlock } from "@/components/LoadingSkeleton";
+import { PageLoader } from "@/components/PageLoader";
 import { SettingAction } from "@/components/settings/SettingComp";
 import { IconBtn } from "@/components/ui/Button";
 import { Switch } from "@/components/ui/Switch";
@@ -18,8 +19,9 @@ import {
   tunRoutingHint,
   tunStatusKey,
 } from "@/lib/tun-control";
-import TunSettingsDialog from "./settings/TunSettingsDialog";
 import { HomeTunShape, TunControlFrame } from "./TunControlFrame";
+
+const TunSettingsDialog = lazy(() => import("./settings/TunSettingsDialog"));
 
 export default function TunControl({ home = false }: { home?: boolean }) {
   const { language, t } = useI18n();
@@ -112,7 +114,9 @@ export default function TunControl({ home = false }: { home?: boolean }) {
         )}
       </TunControlFrame>
       {settingsSource === sourceKey(backend) && (
-        <TunSettingsDialog backend={backend} close={() => openSettings(null)} />
+        <PageLoader fallback={null}>
+          <TunSettingsDialog backend={backend} close={() => openSettings(null)} />
+        </PageLoader>
       )}
     </>
   );

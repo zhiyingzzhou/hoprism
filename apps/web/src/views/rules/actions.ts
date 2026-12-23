@@ -26,6 +26,7 @@ export async function setRulesDisabled(
   const read = async () =>
     indexRules((await core<{ rules: Rule[] }>(backend, "rules", {}, signal)).rules);
   let changed = false;
+  let synced = false;
   try {
     const current = await read();
     const changes = resolveSelection(selection, current, backend.kind).filter(
@@ -61,6 +62,7 @@ export async function setRulesDisabled(
       return found && disabledState(found, backend.kind) === disabled;
     });
     qc.setQueriesData({ queryKey, exact: true }, { rules: after });
+    synced = true;
     if (confirmed.length !== changes.length || replies.some((reply) => reply.status === "rejected"))
       throw Error(
         tr("rules.partialVerified", { confirmed: confirmed.length, total: changes.length }),
@@ -81,7 +83,7 @@ export async function setRulesDisabled(
       }
     }
   } finally {
-    await qc.invalidateQueries({ queryKey });
+    if (!synced) await qc.invalidateQueries({ queryKey });
     if (changed) void invalidateExitIp(backend);
   }
 }

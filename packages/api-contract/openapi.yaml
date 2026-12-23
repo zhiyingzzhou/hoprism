@@ -40,6 +40,25 @@ paths:
                 },
             },
         }
+  /bootstrap:
+    get:
+      operationId: Bootstrap
+      x-boundary: local
+      x-access: public
+      responses:
+        {
+          "200":
+            {
+              description: Initial session,
+              preferences,
+              and visible backends in a single round-trip,
+              content:
+                {
+                  application/json: { schema: { $ref: "#/components/schemas/BootstrapResponse" } },
+                },
+            },
+          default: { $ref: "#/components/responses/Error" },
+        }
   /auth/session:
     get:
       operationId: AuthSession
@@ -859,6 +878,41 @@ paths:
             },
           default: { $ref: "#/components/responses/Error" },
         }
+  /backends/{backend}/delays:
+    parameters: [{ $ref: "#/components/parameters/Backend" }]
+    post:
+      operationId: BatchDelays
+      x-boundary: staged
+      x-access: backend:operate
+      description: Probe multiple proxy nodes concurrently through the selected controller and stream NDJSON result batches.
+      parameters: [{ $ref: "#/components/parameters/ExpectedSource" }]
+      requestBody:
+        {
+          required: true,
+          content:
+            { application/json: { schema: { $ref: "#/components/schemas/BatchDelayRequest" } } },
+        }
+      responses:
+        {
+          "200":
+            {
+              description: Streamed NDJSON chunks of BatchDelayChunk objects,
+              content:
+                {
+                  "application/x-ndjson": { schema: { type: string } },
+                  application/json: { schema: { $ref: "#/components/schemas/BatchDelayChunk" } },
+                },
+            },
+          "409":
+            {
+              description: A changed or removed source returns controller.reason source_changed.,
+              content:
+                {
+                  "application/problem+json": { schema: { $ref: "#/components/schemas/Problem" } },
+                },
+            },
+          default: { $ref: "#/components/responses/Error" },
+        }
   /backends/{backend}/core:
     parameters: [{ $ref: "#/components/parameters/Backend" }]
     post:
@@ -961,6 +1015,12 @@ paths:
             name: summary,
             schema: { type: boolean },
             description: "When true on connections, emits lightweight aggregate frames (uploadTotal, downloadTotal, connectionCount) instead of the full connection list.",
+          },
+          {
+            in: query,
+            name: mode,
+            schema: { type: string, enum: [full, delta] },
+            description: "Optional connections stream mode. When delta, emits an initial snapshot followed by incremental delta frames.",
           },
         ]
       responses:
@@ -2020,7 +2080,16 @@ paths:
       x-access: backend:operate
       x-serialize-backend: true
       description: Compute a read-only YAML diff between the confirmed running configuration and the candidate activation without writing to the controller or database.
-      parameters: [{ $ref: "#/components/parameters/RequiredSource" }]
+      parameters:
+        [
+          { $ref: "#/components/parameters/RequiredSource" },
+          {
+            in: query,
+            name: omitFullYaml,
+            schema: { type: boolean },
+            description: "When true, omits currentYaml and candidateYaml to return only the unified diff and summary.",
+          },
+        ]
       requestBody:
         {
           required: true,
@@ -2109,6 +2178,12 @@ paths:
         [
           { $ref: "#/components/parameters/RequiredSource" },
           { $ref: "#/components/parameters/ExpectedRevision" },
+          {
+            in: query,
+            name: omitFullYaml,
+            schema: { type: boolean },
+            description: "When true, omits currentYaml and candidateYaml to return only the unified diff and summary.",
+          },
         ]
       responses:
         {
@@ -2884,6 +2959,7 @@ components:
                   capabilities,
                   close,
                   closeAll,
+                  closeBatch,
                   closeFiltered,
                   config,
                   connections,
@@ -2930,6 +3006,7 @@ components:
                   resume,
                   ruleProviders,
                   rules,
+                  rulesSummary,
                   runtime,
                   runtimeSettings,
                   saveSource,
@@ -3605,3 +3682,66 @@ components:
         backendId: { type: string, description: Hoprism backend ID }
         group: { type: string, description: Exact policy group name }
         settings: { $ref: "#/components/schemas/Preferences" }
+    BootstrapResponse:
+      type: object
+      required: [session]
+      properties:
+        session: { $ref: "#/components/schemas/AuthSession" }
+        preferences: { $ref: "#/components/schemas/Preferences" }
+        backends:
+          type: array
+          items: { $ref: "#/components/schemas/Backend" }
+    RuleHitStat:
+      type: object
+      required: [index, type, payload, proxy, count]
+      properties:
+        index: { type: integer }
+        type: { type: string }
+        payload: { type: string }
+        proxy: { type: string }
+        count: { type: integer, format: int64 }
+    RulesSummary:
+      type: object
+      required: [rulesCount, measuredHit, totalHit, topHit, measuredMiss, totalMiss, topMiss]
+      properties:
+        rulesCount: { type: integer }
+        measuredHit: { type: integer }
+        totalHit: { type: integer, format: int64 }
+        topHit:
+          type: array
+          items: { $ref: "#/components/schemas/RuleHitStat" }
+        measuredMiss: { type: integer }
+        totalMiss: { type: integer, format: int64 }
+        topMiss:
+          type: array
+          items: { $ref: "#/components/schemas/RuleHitStat" }
+    BatchDelayTarget:
+      type: object
+      required: [key, name]
+      properties:
+        key: { type: string, maxLength: 1024 }
+        name: { type: string, maxLength: 512 }
+        provider: { type: string, maxLength: 256 }
+    BatchDelayRequest:
+      type: object
+      required: [url, timeout, targets]
+      properties:
+        url: { type: string, maxLength: 4096 }
+        timeout: { type: integer, minimum: 1, maximum: 60000 }
+        targets:
+          type: array
+          maxItems: 10000
+          items: { $ref: "#/components/schemas/BatchDelayTarget" }
+    BatchDelayResult:
+      type: object
+      properties:
+        delay: { type: integer }
+        error: { type: string }
+        timeout: { type: boolean }
+    BatchDelayChunk:
+      type: object
+      required: [results]
+      properties:
+        results:
+          type: object
+          additionalProperties: { $ref: "#/components/schemas/BatchDelayResult" }

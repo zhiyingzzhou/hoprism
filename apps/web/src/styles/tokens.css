@@ -28,6 +28,10 @@
     U+F900-FAFF, U+FE10-FE19, U+FE30-FE4F, U+FF00-FFEF, U+20000-2A6DF;
   src:
     local("Noto Sans SC"),
+    local("PingFang SC"),
+    local("Hiragino Sans GB"),
+    local("Microsoft YaHei UI"),
+    local("Microsoft YaHei"),
     url("../assets/fonts/notosanssc.woff2") format("woff2");
 }
 
@@ -44,7 +48,11 @@
     U+200D, U+231A-231B, U+2328, U+23CF, U+23E9-23F3, U+23F8-23FA, U+2600-27BF, U+2934-2935,
     U+2B05-2B07, U+2B1B-2B1C, U+2B50, U+2B55, U+3030, U+303D, U+3297, U+3299, U+FE0F,
     U+1F000-1FAFF, U+E0062-E007F;
-  src: url("../assets/fonts/twemoji.woff2") format("woff2");
+  src:
+    local("Apple Color Emoji"),
+    local("Segoe UI Emoji"),
+    local("Noto Color Emoji"),
+    url("../assets/fonts/twemoji.woff2") format("woff2");
 }
 
 @custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));

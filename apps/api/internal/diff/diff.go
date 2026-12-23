@@ -2,7 +2,9 @@ package diff
 
 import (
 	"fmt"
+	"hash/maphash"
 	"strings"
+	"sync"
 )
 
 type opKind uint8
@@ -18,8 +20,46 @@ type lineOp struct {
 	text string
 }
 
+type hashedLine struct {
+	hash uint64
+	text string
+}
+
+var (
+	hashSeed = maphash.MakeSeed()
+	vecPool  = sync.Pool{
+		New: func() any {
+			s := make([]int, 0, 8192)
+			return &s
+		},
+	}
+)
+
+func borrowVec(n int) (*[]int, []int) {
+	ptr := vecPool.Get().(*[]int)
+	s := *ptr
+	if cap(s) < n {
+		s = make([]int, n)
+	} else {
+		s = s[:n]
+	}
+	for i := range s {
+		s[i] = -1
+	}
+	*ptr = s
+	return ptr, s
+}
+
+func returnVec(ptr *[]int) {
+	if cap(*ptr) <= 32768 {
+		vecPool.Put(ptr)
+	}
+}
+
 // Unified computes a standard unified diff between before and after.
-// It bounds memory for huge configs and truncates output at maxBytes when > 0.
+// It trims identical byte prefix/suffix before splitting lines, hashes differing
+// lines with maphash, uses Histogram anchors on large diffs, pools Myers scratch
+// slices, and truncates output at maxBytes when > 0.
 func Unified(fromLabel, toLabel, before, after string, contextLines, maxBytes int) (diff string, added, removed int, truncated bool) {
 	if before == after {
 		return "", 0, 0, false
@@ -27,32 +67,106 @@ func Unified(fromLabel, toLabel, before, after string, contextLines, maxBytes in
 	if contextLines < 0 {
 		contextLines = 3
 	}
-	oldLines := splitLines(before)
-	newLines := splitLines(after)
-
-	// Trim identical prefix and suffix to keep DP small on typical YAML edits.
-	prefix := 0
-	for prefix < len(oldLines) && prefix < len(newLines) && oldLines[prefix] == newLines[prefix] {
-		prefix++
+	if strings.IndexByte(before, '\r') >= 0 {
+		before = strings.ReplaceAll(before, "\r\n", "\n")
 	}
-	suffix := 0
-	for suffix < len(oldLines)-prefix && suffix < len(newLines)-prefix &&
-		oldLines[len(oldLines)-1-suffix] == newLines[len(newLines)-1-suffix] {
-		suffix++
+	if strings.IndexByte(after, '\r') >= 0 {
+		after = strings.ReplaceAll(after, "\r\n", "\n")
+	}
+	before = strings.TrimSuffix(before, "\n")
+	after = strings.TrimSuffix(after, "\n")
+	if before == after {
+		return "", 0, 0, false
+	}
+	origBeforeEmpty := before == ""
+	origAfterEmpty := after == ""
+
+	// Byte-level prefix trim aligned on line boundaries (0 allocs on identical prefix).
+	minLen := min(len(before), len(after))
+	prefByte := 0
+	for prefByte < minLen && before[prefByte] == after[prefByte] {
+		prefByte++
+	}
+	// Roll back to the start of the differing line (right after '\n').
+	if prefByte < len(before) || prefByte < len(after) {
+		for prefByte > 0 && before[prefByte-1] != '\n' {
+			prefByte--
+		}
+	}
+	prefixLineCount := 0
+	if prefByte > 0 {
+		prefixLineCount = strings.Count(before[:prefByte], "\n")
 	}
 
-	midOld := oldLines[prefix : len(oldLines)-suffix]
-	midNew := newLines[prefix : len(newLines)-suffix]
+	remBefore := before[prefByte:]
+	remAfter := after[prefByte:]
 
-	midOps := myersOps(midOld, midNew)
+	// Byte-level suffix trim aligned on line boundaries (0 allocs on identical suffix).
+	remMin := min(len(remBefore), len(remAfter))
+	sufByte := 0
+	for sufByte < remMin && remBefore[len(remBefore)-1-sufByte] == remAfter[len(remAfter)-1-sufByte] {
+		sufByte++
+	}
+	if sufByte > 0 && (sufByte < len(remBefore) || sufByte < len(remAfter)) {
+		// Advance forward to include the newline boundary so we only trim complete trailing lines.
+		for sufByte > 0 && remBefore[len(remBefore)-sufByte] != '\n' {
+			sufByte--
+		}
+	}
 
-	ops := make([]lineOp, 0, prefix+len(midOps)+suffix)
-	for i := 0; i < prefix; i++ {
-		ops = append(ops, lineOp{kind: opEqual, text: oldLines[i]})
+	midBeforeStr := remBefore[:len(remBefore)-sufByte]
+	midAfterStr := remAfter[:len(remAfter)-sufByte]
+	if midBeforeStr == midAfterStr {
+		return "", 0, 0, false
+	}
+	totalOld := 0
+	if !origBeforeEmpty {
+		totalOld = 1 + strings.Count(before, "\n")
+	}
+	totalNew := 0
+	if !origAfterEmpty {
+		totalNew = 1 + strings.Count(after, "\n")
+	}
+	sufLines := 0
+	if sufByte > 0 {
+		sufLines = 1 + strings.Count(remBefore[len(remBefore)-sufByte+1:], "\n")
+	}
+	midOldCount := totalOld - prefixLineCount - sufLines
+	midNewCount := totalNew - prefixLineCount - sufLines
+
+	// Strip only the newline separator owned by suffix when mid itself is non-empty.
+	if sufByte > 0 {
+		if midOldCount > 0 && strings.HasSuffix(midBeforeStr, "\n") {
+			midBeforeStr = midBeforeStr[:len(midBeforeStr)-1]
+		}
+		if midNewCount > 0 && strings.HasSuffix(midAfterStr, "\n") {
+			midAfterStr = midAfterStr[:len(midAfterStr)-1]
+		}
+	}
+
+	// Build minimal context lines directly from raw prefix/suffix without splitting the entire file.
+	prefixContext := trailingLines(before[:prefByte], contextLines)
+	suffixContext := leadingLines(remBefore[len(remBefore)-sufByte:], contextLines)
+
+	var oldSplit, newSplit []string
+	if midOldCount > 0 {
+		oldSplit = strings.Split(midBeforeStr, "\n")
+	}
+	if midNewCount > 0 {
+		newSplit = strings.Split(midAfterStr, "\n")
+	}
+	oldLines := hashLines(oldSplit)
+	newLines := hashLines(newSplit)
+
+	midOps := diffHashed(oldLines, newLines)
+
+	ops := make([]lineOp, 0, len(prefixContext)+len(midOps)+len(suffixContext))
+	for _, line := range prefixContext {
+		ops = append(ops, lineOp{kind: opEqual, text: line})
 	}
 	ops = append(ops, midOps...)
-	for i := 0; i < suffix; i++ {
-		ops = append(ops, lineOp{kind: opEqual, text: oldLines[len(oldLines)-suffix+i]})
+	for _, line := range suffixContext {
+		ops = append(ops, lineOp{kind: opEqual, text: line})
 	}
 
 	for _, op := range ops {
@@ -67,7 +181,14 @@ func Unified(fromLabel, toLabel, before, after string, contextLines, maxBytes in
 		return "", 0, 0, false
 	}
 
-	// Build hunks with contextLines.
+	// Adjust starting line numbers for the trimmed prefix lines not included in prefixContext.
+	baseOldLine := 1 + prefixLineCount - len(prefixContext)
+	baseNewLine := baseOldLine
+	if baseOldLine < 1 {
+		baseOldLine = 1
+		baseNewLine = 1
+	}
+
 	type hunkRange struct{ start, end int }
 	var hunks []hunkRange
 	for i, op := range ops {
@@ -86,7 +207,7 @@ func Unified(fromLabel, toLabel, before, after string, contextLines, maxBytes in
 	var out strings.Builder
 	fmt.Fprintf(&out, "--- %s\n+++ %s\n", fromLabel, toLabel)
 	cursor := 0
-	oldLine, newLine := 1, 1
+	oldLine, newLine := baseOldLine, baseNewLine
 	for _, h := range hunks {
 		for cursor < h.start {
 			switch ops[cursor].kind {
@@ -138,30 +259,82 @@ func Unified(fromLabel, toLabel, before, after string, contextLines, maxBytes in
 	return out.String(), added, removed, false
 }
 
-func splitLines(s string) []string {
-	if s == "" {
+func trailingLines(prefix string, maxCount int) []string {
+	if prefix == "" || maxCount <= 0 {
 		return nil
 	}
-	s = strings.ReplaceAll(s, "\r\n", "\n")
-	s = strings.TrimSuffix(s, "\n")
-	return strings.Split(s, "\n")
+	prefix = strings.TrimSuffix(prefix, "\n")
+	end := len(prefix)
+	found := 0
+	idx := end
+	for idx > 0 {
+		if prefix[idx-1] == '\n' {
+			found++
+			if found == maxCount {
+				return strings.Split(prefix[idx:end], "\n")
+			}
+		}
+		idx--
+	}
+	return strings.Split(prefix, "\n")
 }
 
-// myersOps computes a shortest edit script using linear-space Hirschberg/Myers divide-and-conquer.
-func myersOps(a, b []string) []lineOp {
+func leadingLines(suffix string, maxCount int) []string {
+	if suffix == "" || maxCount <= 0 {
+		return nil
+	}
+	suffix = strings.TrimPrefix(suffix, "\n")
+	if suffix == "" {
+		return nil
+	}
+	out := make([]string, 0, maxCount)
+	start := 0
+	for len(out) < maxCount && start <= len(suffix) {
+		rel := strings.IndexByte(suffix[start:], '\n')
+		if rel < 0 {
+			out = append(out, suffix[start:])
+			break
+		}
+		out = append(out, suffix[start:start+rel])
+		start += rel + 1
+	}
+	return out
+}
+
+func hashLines(lines []string) []hashedLine {
+	if len(lines) == 0 {
+		return nil
+	}
+	out := make([]hashedLine, len(lines))
+	for i, line := range lines {
+		out[i] = hashedLine{
+			hash: maphash.String(hashSeed, line),
+			text: line,
+		}
+	}
+	return out
+}
+
+func equalLine(a, b hashedLine) bool {
+	return a.hash == b.hash && a.text == b.text
+}
+
+// diffHashed partitions large inputs with Histogram low-frequency anchors before
+// falling back to linear-space Myers divide-and-conquer with pooled scratch vectors.
+func diffHashed(a, b []hashedLine) []lineOp {
 	ops := make([]lineOp, 0, len(a)+len(b))
-	var recurse func(a, b []string)
-	recurse = func(a, b []string) {
-		for len(a) > 0 && len(b) > 0 && a[0] == b[0] {
-			ops = append(ops, lineOp{kind: opEqual, text: a[0]})
+	var recurse func(a, b []hashedLine)
+	recurse = func(a, b []hashedLine) {
+		for len(a) > 0 && len(b) > 0 && equalLine(a[0], b[0]) {
+			ops = append(ops, lineOp{kind: opEqual, text: a[0].text})
 			a = a[1:]
 			b = b[1:]
 		}
 		suffix := 0
-		for len(a)-suffix > 0 && len(b)-suffix > 0 && a[len(a)-1-suffix] == b[len(b)-1-suffix] {
+		for len(a)-suffix > 0 && len(b)-suffix > 0 && equalLine(a[len(a)-1-suffix], b[len(b)-1-suffix]) {
 			suffix++
 		}
-		var tail []string
+		var tail []hashedLine
 		if suffix > 0 {
 			tail = a[len(a)-suffix:]
 			a = a[:len(a)-suffix]
@@ -170,49 +343,109 @@ func myersOps(a, b []string) []lineOp {
 		n, m := len(a), len(b)
 		if n == 0 {
 			for _, line := range b {
-				ops = append(ops, lineOp{kind: opInsert, text: line})
+				ops = append(ops, lineOp{kind: opInsert, text: line.text})
 			}
 		} else if m == 0 {
 			for _, line := range a {
-				ops = append(ops, lineOp{kind: opDelete, text: line})
+				ops = append(ops, lineOp{kind: opDelete, text: line.text})
+			}
+		} else if n+m > 2048 {
+			if ax, bx, matchLen, ok := findHistogramAnchor(a, b); ok {
+				recurse(a[:ax], b[:bx])
+				for i := range matchLen {
+					ops = append(ops, lineOp{kind: opEqual, text: a[ax+i].text})
+				}
+				recurse(a[ax+matchLen:], b[bx+matchLen:])
+			} else {
+				myersStep(a, b, &ops, recurse)
 			}
 		} else {
-			xStart, yStart, xEnd, yEnd, ok := findMiddleSnake(a, b)
-			if !ok {
-				for _, line := range a {
-					ops = append(ops, lineOp{kind: opDelete, text: line})
-				}
-				for _, line := range b {
-					ops = append(ops, lineOp{kind: opInsert, text: line})
-				}
-			} else {
-				recurse(a[:xStart], b[:yStart])
-				for i := xStart; i < xEnd; i++ {
-					ops = append(ops, lineOp{kind: opEqual, text: a[i]})
-				}
-				recurse(a[xEnd:], b[yEnd:])
-			}
+			myersStep(a, b, &ops, recurse)
 		}
 		for _, line := range tail {
-			ops = append(ops, lineOp{kind: opEqual, text: line})
+			ops = append(ops, lineOp{kind: opEqual, text: line.text})
 		}
 	}
 	recurse(a, b)
 	return ops
 }
 
-func findMiddleSnake(a, b []string) (xStart, yStart, xEnd, yEnd int, ok bool) {
+func findHistogramAnchor(a, b []hashedLine) (ax, bx, matchLen int, ok bool) {
+	type occ struct {
+		count int
+		first int
+	}
+	countsA := make(map[uint64]occ, min(len(a), 65536))
+	for i, line := range a {
+		cur := countsA[line.hash]
+		if cur.count == 0 {
+			cur.first = i
+		}
+		cur.count++
+		countsA[line.hash] = cur
+	}
+	bestFreq := 65
+	bestLen := 0
+	for j, line := range b {
+		oa, exists := countsA[line.hash]
+		if !exists || oa.count > bestFreq {
+			continue
+		}
+		ia := oa.first
+		if !equalLine(a[ia], line) {
+			continue
+		}
+		// Expand maximal equal region around anchor (ia, j).
+		sA, sB := ia, j
+		for sA > 0 && sB > 0 && equalLine(a[sA-1], b[sB-1]) {
+			sA--
+			sB--
+		}
+		eA, eB := ia+1, j+1
+		for eA < len(a) && eB < len(b) && equalLine(a[eA], b[eB]) {
+			eA++
+			eB++
+		}
+		span := eA - sA
+		if oa.count < bestFreq || (oa.count == bestFreq && span > bestLen) {
+			bestFreq = oa.count
+			bestLen = span
+			ax, bx, matchLen, ok = sA, sB, span, true
+		}
+	}
+	return ax, bx, matchLen, ok
+}
+
+func myersStep(a, b []hashedLine, ops *[]lineOp, recurse func(a, b []hashedLine)) {
+	xStart, yStart, xEnd, yEnd, ok := findMiddleSnake(a, b)
+	if !ok {
+		for _, line := range a {
+			*ops = append(*ops, lineOp{kind: opDelete, text: line.text})
+		}
+		for _, line := range b {
+			*ops = append(*ops, lineOp{kind: opInsert, text: line.text})
+		}
+		return
+	}
+	recurse(a[:xStart], b[:yStart])
+	for i := xStart; i < xEnd; i++ {
+		*ops = append(*ops, lineOp{kind: opEqual, text: a[i].text})
+	}
+	recurse(a[xEnd:], b[yEnd:])
+}
+
+func findMiddleSnake(a, b []hashedLine) (xStart, yStart, xEnd, yEnd int, ok bool) {
 	n, m := len(a), len(b)
 	maxD := min((n+m+1)/2+1, 4096)
 	delta := n - m
 	odd := delta&1 != 0
 	offset := maxD
-	vf := make([]int, 2*maxD+3)
-	vb := make([]int, 2*maxD+3)
-	for i := range vf {
-		vf[i] = -1
-		vb[i] = -1
-	}
+	size := 2*maxD + 3
+	vfPtr, vf := borrowVec(size)
+	defer returnVec(vfPtr)
+	vbPtr, vb := borrowVec(size)
+	defer returnVec(vbPtr)
+
 	vf[offset+1] = 0
 	vb[offset+1] = 0
 
@@ -226,7 +459,7 @@ func findMiddleSnake(a, b []string) (xStart, yStart, xEnd, yEnd int, ok bool) {
 			}
 			y := x - k
 			sx, sy := x, y
-			for x < n && y < m && a[x] == b[y] {
+			for x < n && y < m && equalLine(a[x], b[y]) {
 				x++
 				y++
 			}
@@ -244,7 +477,7 @@ func findMiddleSnake(a, b []string) (xStart, yStart, xEnd, yEnd int, ok bool) {
 			}
 			v := u - k
 			su, sv := u, v
-			for u < n && v < m && a[n-1-u] == b[m-1-v] {
+			for u < n && v < m && equalLine(a[n-1-u], b[m-1-v]) {
 				u++
 				v++
 			}

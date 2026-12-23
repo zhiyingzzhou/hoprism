@@ -141,7 +141,7 @@ export function summarizePaths(connections: readonly AtlasConnection[]) {
     const source = metadata?.sourceIP || "";
     const target = metadata?.host || metadata?.destinationIP || "";
     if (!target && !source && !chains?.length) continue;
-    const key = JSON.stringify([source, chains ?? [], target]);
+    const key = `${source}\0${chains ? chains.join("\x1f") : ""}\0${target}`;
     const existing = paths.get(key);
     if (existing) existing.count++;
     else

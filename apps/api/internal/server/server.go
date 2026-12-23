@@ -16,6 +16,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -29,6 +30,7 @@ import (
 	"hoprism/internal/geoip"
 	"hoprism/internal/observability"
 	"hoprism/internal/platform/fsutil"
+	"hoprism/internal/platform/jsbox"
 	"hoprism/internal/platform/logging"
 	"hoprism/internal/platform/problem"
 	"hoprism/internal/security"
@@ -63,6 +65,12 @@ type Server struct {
 	cfg                 config.Config
 	dataLock            io.Closer
 	db, readDB          *sql.DB
+	dbWriteSeq          *atomic.Uint64
+	wsCache             *workspaceCache
+	jsPool              *jsbox.Pool
+	probeURLCache       *probeValidationCache
+	coreProxyCache      *coreProxyTTLCache
+	rulesSummaryCache   *rulesSummaryFlight
 	instance            string
 	streams             *stream.Hub
 	geo                 *geoip.Enricher
@@ -108,7 +116,7 @@ func New(cfg config.Config) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
-	db, readDB, err := store.OpenPair(cfg.DataFile)
+	db, readDB, dbWriteSeq, err := store.OpenPairWithSeq(cfg.DataFile)
 	if err != nil {
 		_ = dataLock.Close()
 		return nil, err
@@ -178,11 +186,18 @@ func New(cfg config.Config) (*Server, error) {
 	if cfg.MetricsRollupEnabled {
 		rollup = newRollupCollector()
 	}
+	scriptSlotCount := min(max(runtime.GOMAXPROCS(0), 2), 4)
 	srv := &Server{
 		cfg:                 cfg,
 		dataLock:            dataLock,
 		db:                  db,
 		readDB:              readDB,
+		dbWriteSeq:          dbWriteSeq,
+		wsCache:             newWorkspaceCache(),
+		jsPool:              jsbox.NewPool(min(scriptSlotCount, 2)),
+		probeURLCache:       newProbeValidationCache(),
+		coreProxyCache:      newCoreProxyTTLCache(),
+		rulesSummaryCache:   newRulesSummaryFlight(),
 		streams:             newHub(),
 		geo:                 geoip.NewEnricherWithOptions(coreclient.HTTPClient(), cfg.GeoIPDetectLocalIP),
 		geoUpdating:         new(atomic.Bool),
@@ -199,7 +214,7 @@ func New(cfg config.Config) (*Server, error) {
 		libraryLocks:        &backendLocks{seed: maphash.MakeSeed()},
 		lifecycle:           new(sync.RWMutex),
 		bindings:            new(sync.RWMutex),
-		scriptSlots:         make(chan struct{}, 1),
+		scriptSlots:         make(chan struct{}, scriptSlotCount),
 		snapshotCryptoSlots: make(chan struct{}, 1),
 		logNotify:           make(chan struct{}, 1),
 		trafficNotify:       make(chan struct{}, 1),
@@ -221,6 +236,15 @@ func New(cfg config.Config) (*Server, error) {
 			Secret: ep.Secret,
 		}, raw)
 	}
+	srv.streams.EnrichSingleConnection = func(ep stream.Endpoint, item []byte) ([]byte, bool) {
+		return srv.geo.EnrichSingleConnection(geoip.LookupEndpoint{
+			ID:     ep.ID,
+			Kind:   ep.Kind,
+			URL:    ep.URL,
+			Secret: ep.Secret,
+		}, item)
+	}
+	srv.streams.GeoGeneration = srv.geo.DBGeneration
 	if err := srv.prepareWorkspace(); err != nil {
 		_ = srv.Close()
 		return nil, err
@@ -250,6 +274,9 @@ func (s *Server) Close() error {
 	}
 	if s.geo != nil {
 		s.geo.Close()
+	}
+	if s.jsPool != nil {
+		s.jsPool.Close()
 	}
 	var errs []error
 	if s.readDB != nil {
@@ -302,7 +329,7 @@ func (s *Server) apiHandler() http.Handler {
 	if mux.registered != len(routePolicies) {
 		panic("route boundary count mismatch")
 	}
-	authed := s.authMiddleware(api)
+	authed := apiGzipMiddleware(s.authMiddleware(api))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		setSecurityHeaders(w)
@@ -442,7 +469,7 @@ func (s *Server) Run(ctx context.Context) error {
 		}
 		handler = wrapOuter(panelHandlerWithBoot(api, http.FS(root.FS()), s.resolveBootHint))
 	} else if embedded := webui.EmbeddedFS(); embedded != nil {
-		handler = wrapOuter(panelHandlerWithBoot(api, embedded, s.resolveBootHint))
+		handler = wrapOuter(panelHandlerWithOptions(api, embedded, s.resolveBootHint, true))
 	}
 	runCtx, cancelRun := context.WithCancel(ctx)
 	defer cancelRun()
@@ -582,6 +609,23 @@ func (s *Server) resolveBootHint(r *http.Request) bootHint {
 	if saved := s.savedPanelLanguage(r.Context(), principal.User.ID); saved != "" {
 		lang = saved
 	}
+	if ws, err := s.currentWorkspace(); err == nil {
+		hasAny := len(ws.backendsOrder) > 0
+		hasVisible := false
+		for _, id := range ws.backendsOrder {
+			if principal.CanReadBackend(id) {
+				hasVisible = true
+				break
+			}
+		}
+		surface := bootSurfacePending
+		if hasVisible {
+			surface = bootSurfaceWorkspace
+		} else if !hasAny && principal.IsAdmin() {
+			surface = bootSurfaceFirstConnect
+		}
+		return bootHint{surface: surface, lang: lang, private: true}
+	}
 	rows, err := s.reader().QueryContext(r.Context(), `SELECT id FROM backends`)
 	if err != nil {
 		return bootHint{surface: bootSurfacePending, lang: lang, private: true}
@@ -615,6 +659,15 @@ func (s *Server) resolveBootHint(r *http.Request) bootHint {
 func (s *Server) savedPanelLanguage(ctx context.Context, userID string) string {
 	if s == nil || (s.readDB == nil && s.db == nil) {
 		return ""
+	}
+	if ws, err := s.currentWorkspace(); err == nil {
+		if userID != "" {
+			if up, ok := ws.userPrefs[userID]; ok {
+				return up.lang
+			}
+			return ""
+		}
+		return ws.defaultAdminLang
 	}
 	var lang sql.NullString
 	var err error
@@ -657,6 +710,30 @@ func (s *Server) instanceID() string {
 func (s *Server) libraryKey(name string) string { return name + ":" + s.instanceID() }
 
 func (s *Server) getKV(k string, dest any) error {
+	if s.wsCache != nil && s.dbWriteSeq != nil {
+		switch k {
+		case "panel-generation":
+			if ws, err := s.currentWorkspace(); err == nil {
+				if ws.generationErr != nil {
+					return ws.generationErr
+				}
+				if out, ok := dest.(*string); ok {
+					*out = ws.generation
+					return nil
+				}
+			}
+		case "trusted-hosts":
+			if ws, err := s.currentWorkspace(); err == nil {
+				if ws.trustedHostsErr != nil {
+					return ws.trustedHostsErr
+				}
+				if out, ok := dest.(*[]string); ok {
+					*out = append([]string(nil), ws.trustedHosts...)
+					return nil
+				}
+			}
+		}
+	}
 	var raw []byte
 	if err := s.reader().QueryRow(`SELECT value FROM kv WHERE k=?`, k).Scan(&raw); err != nil {
 		return err

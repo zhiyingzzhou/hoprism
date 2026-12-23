@@ -51,8 +51,45 @@ const (
 	spotifyName    = "Spotify"
 	tikTokName     = "TikTok"
 
-	maxProbeBodyBytes = 4 << 20
+	maxProbeBodyBytes = 512 << 10
 )
+
+// containsFoldASCII matches needleLower (must be lowercase ASCII) against haystack without allocating.
+func containsFoldASCII(haystack, needleLower string) bool {
+	n := len(needleLower)
+	if n == 0 {
+		return true
+	}
+	limit := len(haystack) - n
+	if limit < 0 {
+		return false
+	}
+	first := needleLower[0]
+	for i := 0; i <= limit; i++ {
+		c := haystack[i]
+		if c >= 'A' && c <= 'Z' {
+			c += 'a' - 'A'
+		}
+		if c != first {
+			continue
+		}
+		match := true
+		for j := 1; j < n; j++ {
+			hc := haystack[i+j]
+			if hc >= 'A' && hc <= 'Z' {
+				hc += 'a' - 'A'
+			}
+			if hc != needleLower[j] {
+				match = false
+				break
+			}
+		}
+		if match {
+			return true
+		}
+	}
+	return false
+}
 
 func readLimitedBody(body io.Reader) ([]byte, error) {
 	return io.ReadAll(io.LimitReader(body, maxProbeBodyBytes))
@@ -273,13 +310,12 @@ func checkMuseAI(ctx context.Context, client *http.Client) contract.UnlockItem {
 // --- YouTube Premium ---
 
 func youtubeDetermineStatus(status int, body string) string {
-	lower := strings.ToLower(body)
 	for _, phrase := range []string{
 		"youtube premium is not available in your country",
 		"premium is not available in your country",
 		"premium is not available in your region",
 	} {
-		if strings.Contains(lower, phrase) {
+		if containsFoldASCII(body, phrase) {
 			return "No"
 		}
 	}
@@ -727,7 +763,7 @@ func checkPrimeVideo(ctx context.Context, client *http.Client) contract.UnlockIt
 // --- Spotify ---
 
 func spotifyDetermineStatus(status int, body string) string {
-	if strings.Contains(strings.ToLower(body), "not available in your country") {
+	if containsFoldASCII(body, "not available in your country") {
 		return "No"
 	}
 	if !isHTTPSuccess(status) {
@@ -772,14 +808,13 @@ func checkSpotify(ctx context.Context, client *http.Client) contract.UnlockItem 
 // --- TikTok ---
 
 func tikTokDetermineStatus(status int, body string) string {
-	lower := strings.ToLower(body)
-	if strings.Contains(lower, "not available in your region") || strings.Contains(lower, "tiktok is not available") {
+	if containsFoldASCII(body, "not available in your region") || containsFoldASCII(body, "tiktok is not available") {
 		return "No"
 	}
 	if !isHTTPSuccess(status) {
 		return fmt.Sprintf("Failed (HTTP %d)", status)
 	}
-	if strings.Contains(lower, "access denied") {
+	if containsFoldASCII(body, "access denied") {
 		return "Risky"
 	}
 	return "Yes"

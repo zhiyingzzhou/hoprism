@@ -56,6 +56,9 @@ export function GlobeSphere({
   latestData.current = data;
   const hadArcs = useRef(data.arcs.length > 0);
   const projectorRef = useRef<ReturnType<typeof createGlobeProjector> | null>(null);
+  const lastArcD = useRef<string[]>([]);
+  const lastPointTransform = useRef<string[]>([]);
+  const lastPointVisible = useRef<boolean[]>([]);
   const reducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)");
 
   const readFrame = useEffectEvent((next: Record<string, unknown>) => {
@@ -81,15 +84,30 @@ export function GlobeSphere({
     for (let index = 0; index < data.arcs.length; index++) {
       const arc = data.arcs[index];
       const el = elements[index];
-      if (arc && el) el.setAttribute("d", projection.path(arc.line) ?? "");
+      if (!arc || !el) continue;
+      const d = projection.path(arc.line) ?? "";
+      if (lastArcD.current[index] !== d) {
+        lastArcD.current[index] = d;
+        el.setAttribute("d", d);
+      }
     }
     for (let index = 0; index < data.points.length; index++) {
       const marker = elements[data.arcs.length + index] as SVGGElement | undefined;
       const pointItem = data.points[index];
       if (!marker || !pointItem) continue;
       const point = projection.point(pointItem.position);
-      marker.style.display = point ? "" : "none";
-      if (point) marker.setAttribute("transform", `translate(${point})`);
+      const visible = point !== null && point !== undefined;
+      if (lastPointVisible.current[index] !== visible) {
+        lastPointVisible.current[index] = visible;
+        marker.style.display = visible ? "" : "none";
+      }
+      if (point) {
+        const transform = `translate(${point})`;
+        if (lastPointTransform.current[index] !== transform) {
+          lastPointTransform.current[index] = transform;
+          marker.setAttribute("transform", transform);
+        }
+      }
     }
   });
 
@@ -232,6 +250,9 @@ export function GlobeSphere({
 
   const lastReset = useRef(reset);
   useLayoutEffect(() => {
+    lastArcD.current.length = 0;
+    lastPointTransform.current.length = 0;
+    lastPointVisible.current.length = 0;
     if (lastReset.current !== reset) {
       lastReset.current = reset;
       stopFly();

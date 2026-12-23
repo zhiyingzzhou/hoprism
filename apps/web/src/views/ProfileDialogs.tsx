@@ -58,7 +58,10 @@ export function ProfileEditor({
   changed?: () => Promise<void>;
 }) {
   const { t } = useI18n();
-  const [text, setText] = useState(spec.initial);
+  const [isDirty, setIsDirty] = useState(false);
+  const [hasContent, setHasContent] = useState(
+    () => spec.language === "css" || /\S/.test(spec.initial),
+  );
   const instance = useRef<editor.IStandaloneCodeEditor | null>(null);
   const plainText = useRef<HTMLTextAreaElement | null>(null);
   const operation = useRef(false);
@@ -104,7 +107,8 @@ export function ProfileEditor({
           : await formatDocument(original, spec.language);
       if (!replacement || !field.isConnected || field.value !== original) return;
       field.setRangeText(replacement, start, end, "end");
-      setText(field.value);
+      setIsDirty(field.value !== spec.initial);
+      setHasContent(spec.language === "css" || /\S/.test(field.value));
       field.focus();
       return;
     }
@@ -202,7 +206,30 @@ export function ProfileEditor({
                   type="button"
                   variant="outline"
                   disabled={busy || !ready}
-                  onClick={() => setText(resetText)}
+                  onClick={() => {
+                    const field = plainText.current;
+                    if (field) {
+                      field.value = resetText;
+                      setIsDirty(resetText !== spec.initial);
+                      setHasContent(spec.language === "css" || /\S/.test(resetText));
+                      return;
+                    }
+                    const view = instance.current;
+                    const model = view?.getModel();
+                    if (view && model && !model.isDisposed()) {
+                      view.pushUndoStop();
+                      view.executeEdits("reset", [
+                        {
+                          range: model.getFullModelRange(),
+                          text: resetText,
+                          forceMoveMarkers: true,
+                        },
+                      ]);
+                      view.pushUndoStop();
+                      setIsDirty(resetText !== spec.initial);
+                      setHasContent(spec.language === "css" || /\S/.test(resetText));
+                    }
+                  }}
                 >
                   <RotateCcw aria-hidden />
                   {t("editor.resetDefault")}
@@ -215,7 +242,7 @@ export function ProfileEditor({
           {!readOnly && (
             <Button
               type="button"
-              disabled={busy || !ready || !canSave(text)}
+              disabled={busy || !ready || !isDirty || !hasContent}
               onClick={() =>
                 void run(async () => {
                   const draft =
@@ -265,11 +292,12 @@ export function ProfileEditor({
           <ConfigEditor
             title={spec.title}
             language={spec.language}
-            value={text}
+            defaultValue={spec.initial}
             readOnly={readOnly || pending === "save"}
             onChange={(next) => {
-              setText(next);
-              setError(null);
+              setIsDirty(next !== spec.initial);
+              setHasContent(spec.language === "css" || /\S/.test(next));
+              setError((prev) => (prev ? null : prev));
             }}
             documentLayout
             onFallbackMount={(field) => {

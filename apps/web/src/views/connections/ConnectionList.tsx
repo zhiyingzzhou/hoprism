@@ -145,7 +145,6 @@ export default function ConnectionList({
           return (
             <ConnectionListRow
               key={slot.key.toString()}
-              ref={virtual.measureElement}
               data-index={slot.index}
               data-connection-id={record.id}
               style={{ transform: `translateY(${slot.start}px)` }}
@@ -176,9 +175,9 @@ export default function ConnectionList({
                             </Tag>
                           ),
                       )}
-                      {record.start && (
+                      {sample.startMs > 0 && (
                         <Tag size="compact" tone="soft" className="truncate">
-                          <RelativeTime start={record.start} />
+                          <RelativeTime start={sample.startMs} />
                         </Tag>
                       )}
                       {(sample.uploadRate >= 100 || sample.downloadRate >= 100) && (

@@ -15,6 +15,7 @@ export type DiffPreviewTarget = {
   profileName: string;
   keepChain: boolean;
   loading: boolean;
+  fullYamlLoading?: boolean;
   preview: Models["PublicationPreview"] | null;
   error: Error | null;
 };
@@ -87,6 +88,7 @@ export function useProfileActivation({
           item.id,
           keepChain,
           controller.signal,
+          true,
         );
         if (!controller.signal.aborted) {
           setDiffTarget((prev) => (prev ? { ...prev, loading: false, preview } : prev));
@@ -102,6 +104,51 @@ export function useProfileActivation({
           }
           setDiffTarget((prev) =>
             prev ? { ...prev, loading: false, error: problem as Error } : prev,
+          );
+        }
+      }
+    })();
+  }
+
+  function loadActivationFullYaml() {
+    const currentTarget = diffTarget;
+    if (!currentTarget || currentTarget.fullYamlLoading || !currentTarget.preview) return;
+    if (currentTarget.preview.candidateYaml || currentTarget.preview.currentYaml) return;
+    const controller = diffAbort.current ?? new AbortController();
+    diffAbort.current = controller;
+    setDiffTarget((prev) => (prev ? { ...prev, fullYamlLoading: true } : prev));
+    void (async () => {
+      try {
+        const live = activeState();
+        const full = await previewProfileActivation(
+          backend,
+          live,
+          currentTarget.profileId,
+          currentTarget.keepChain,
+          controller.signal,
+          false,
+        );
+        if (!controller.signal.aborted) {
+          setDiffTarget((prev) =>
+            prev && prev.profileId === currentTarget.profileId
+              ? {
+                  ...prev,
+                  fullYamlLoading: false,
+                  preview: prev.preview
+                    ? {
+                        ...prev.preview,
+                        candidateYaml: full.candidateYaml,
+                        currentYaml: full.currentYaml,
+                      }
+                    : full,
+                }
+              : prev,
+          );
+        }
+      } catch (problem) {
+        if (!controller.signal.aborted) {
+          setDiffTarget((prev) =>
+            prev ? { ...prev, fullYamlLoading: false, error: problem as Error } : prev,
           );
         }
       }
@@ -175,6 +222,7 @@ export function useProfileActivation({
     setDiffTarget,
     diffAbort,
     openActivationPreview,
+    loadActivationFullYaml,
     reapply,
     choose,
   };

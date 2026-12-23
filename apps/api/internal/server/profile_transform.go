@@ -16,6 +16,7 @@ import (
 	"golang.org/x/sync/errgroup"
 
 	"hoprism/internal/contract"
+	"hoprism/internal/platform/jsbox"
 	"hoprism/internal/platform/logging"
 	"hoprism/internal/platform/netutil"
 	"hoprism/internal/platform/problem"
@@ -282,6 +283,10 @@ func applyProfileSequences(config object, sequences map[string]contract.Sequence
 }
 
 func normalizeProfile(ctx context.Context, scriptSlots chan struct{}, input contract.ProfileInput, src object, trusted []string, fetch subscription.FetchOptions, global contract.Enhancements, trace *[]contract.ScriptEntry) (object, error) {
+	return normalizeProfilePooled(ctx, nil, scriptSlots, input, src, trusted, fetch, global, trace)
+}
+
+func normalizeProfilePooled(ctx context.Context, pool *jsbox.Pool, scriptSlots chan struct{}, input contract.ProfileInput, src object, trusted []string, fetch subscription.FetchOptions, global contract.Enhancements, trace *[]contract.ScriptEntry) (object, error) {
 	flat := input.Url != "" && netutil.ValidHTTPURL(input.Url) && len(src) == 1 && len(array(src["proxies"])) > 0
 	var flatNodes string
 	if flat {
@@ -290,7 +295,7 @@ func normalizeProfile(ctx context.Context, scriptSlots chan struct{}, input cont
 	if err := applyProfileSequences(src, ptr(input.Sequences)); err != nil {
 		return nil, err
 	}
-	src, err := enhanceProfile(ctx, scriptSlots, src, input.Name, trace, global, contract.Enhancements{Merge: input.Override, Script: ptr(input.Script)})
+	src, err := enhanceProfilePooled(ctx, pool, scriptSlots, src, input.Name, trace, global, contract.Enhancements{Merge: input.Override, Script: ptr(input.Script)})
 	if err != nil {
 		return nil, err
 	}

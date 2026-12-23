@@ -75,6 +75,7 @@ function PublicationHistory({ close }: { close: () => void }) {
     revisionId: string;
     revisionTime: string;
     loading: boolean;
+    fullYamlLoading?: boolean;
     preview: Models["PublicationPreview"] | null;
     error: Error | null;
   } | null>(null);
@@ -92,13 +93,15 @@ function PublicationHistory({ close }: { close: () => void }) {
       revisionId: item.id,
       revisionTime: when(item.time),
       loading: true,
+      fullYamlLoading: false,
       preview: null,
       error: null,
     });
+    const req = revisionRequest(backend, version, { id: item.id });
     void value(
       api.GET("/backends/{backend}/revisions/{id}/preview", {
         signal,
-        ...revisionRequest(backend, version, { id: item.id }),
+        params: { ...req.params, query: { omitFullYaml: true } },
       }),
     )
       .then((preview) =>
@@ -112,6 +115,45 @@ function PublicationHistory({ close }: { close: () => void }) {
         setPreviewState((prev) =>
           !signal.aborted && prev?.revisionId === item.id
             ? { ...prev, loading: false, error }
+            : prev,
+        ),
+      );
+  }
+
+  function loadPreviewFullYaml() {
+    const current = previewState;
+    const version = state.data?.version;
+    if (!current || !version || current.fullYamlLoading || !current.preview) return;
+    if (current.preview.candidateYaml || current.preview.currentYaml) return;
+    const signal = previewRequest.begin();
+    setPreviewState((prev) => (prev ? { ...prev, fullYamlLoading: true } : prev));
+    void value(
+      api.GET("/backends/{backend}/revisions/{id}/preview", {
+        signal,
+        ...revisionRequest(backend, version, { id: current.revisionId }),
+      }),
+    )
+      .then((full) =>
+        setPreviewState((prev) =>
+          !signal.aborted && prev?.revisionId === current.revisionId
+            ? {
+                ...prev,
+                fullYamlLoading: false,
+                preview: prev.preview
+                  ? {
+                      ...prev.preview,
+                      candidateYaml: full.candidateYaml,
+                      currentYaml: full.currentYaml,
+                    }
+                  : full,
+              }
+            : prev,
+        ),
+      )
+      .catch((error: Error) =>
+        setPreviewState((prev) =>
+          !signal.aborted && prev?.revisionId === current.revisionId
+            ? { ...prev, fullYamlLoading: false, error }
             : prev,
         ),
       );
@@ -193,9 +235,11 @@ function PublicationHistory({ close }: { close: () => void }) {
           description={t("backup.previewRollbackDesc")}
           preview={previewState.preview}
           loading={previewState.loading}
+          fullYamlLoading={previewState.fullYamlLoading}
           error={previewState.error}
           confirmLabel={t("backup.confirmRollback")}
           confirmBusy={action.isPending}
+          onRequestFullYaml={loadPreviewFullYaml}
           onClose={closePreview}
           onConfirm={() => {
             const id = previewState.revisionId;

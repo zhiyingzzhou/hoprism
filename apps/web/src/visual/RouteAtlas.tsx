@@ -26,6 +26,7 @@ type AtlasProps = {
   geoContext?: GeoContext;
   onFilter?: (term: string) => void;
   feedState?: "loading" | "offline";
+  onFrozenChange?: (frozen: boolean) => void;
 };
 
 function Topology({
@@ -188,7 +189,13 @@ const views = [
   { value: "globe", labelKey: "visual.atlas.tabGlobe", icon: Globe2 },
 ] as const;
 
-export default function RouteAtlas({ connections, geoContext, onFilter, feedState }: AtlasProps) {
+export default function RouteAtlas({
+  connections,
+  geoContext,
+  onFilter,
+  feedState,
+  onFrozenChange,
+}: AtlasProps) {
   const { t } = useI18n();
   const [mode, setMode] = useState<"paths" | "globe">("paths");
   const [selectedKey, setSelectedKey] = useState("");
@@ -220,7 +227,11 @@ export default function RouteAtlas({ connections, geoContext, onFilter, feedStat
             variant="ghost"
             aria-pressed={frozen !== null}
             disabled={waiting}
-            onClick={() => setFrozen(frozen ? null : connections)}
+            onClick={() => {
+              const nextFrozen = frozen ? null : connections;
+              setFrozen(nextFrozen);
+              onFrozenChange?.(nextFrozen !== null);
+            }}
           >
             {frozen ? <Play /> : <Pause />}
             {frozen ? t("visual.atlas.resume") : t("visual.atlas.pause")}

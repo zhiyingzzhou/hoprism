@@ -28,10 +28,23 @@ function resolveMonoFont(): string {
   );
 }
 
+let cachedThemeSignature = "";
+let themeProbeContext: CanvasRenderingContext2D | null = null;
+
+function getThemeProbeContext(): CanvasRenderingContext2D | null {
+  if (themeProbeContext) return themeProbeContext;
+  if (typeof document === "undefined") return null;
+  themeProbeContext = document.createElement("canvas").getContext("2d", {
+    willReadFrequently: true,
+  });
+  return themeProbeContext;
+}
+
 export default function ConfigCode({
   title,
   language = "yaml",
   value,
+  defaultValue,
   readOnly = false,
   onChange,
   onMount,
@@ -39,7 +52,8 @@ export default function ConfigCode({
 }: {
   title: string;
   language?: EditorLanguage;
-  value: string;
+  value?: string;
+  defaultValue?: string;
   readOnly?: boolean;
   onChange: (next: string) => void;
   onMount?: (editor: monaco.editor.IStandaloneCodeEditor) => void;
@@ -52,20 +66,28 @@ export default function ConfigCode({
   useEffect(() => {
     const root = document.documentElement;
     const update = () => {
-      setFontFamily(resolveMonoFont());
-      const context = document.createElement("canvas").getContext("2d", {
-        willReadFrequently: true,
-      });
-      if (!context) return;
       const styles = getComputedStyle(root);
-      function readColor(token: string) {
+      const nextFont = styles.getPropertyValue("--font-mono").trim() || "monospace";
+      setFontFamily((prev) => (prev === nextFont ? prev : nextFont));
+      const rawCard = styles.getPropertyValue("--card");
+      const rawCardFg = styles.getPropertyValue("--card-foreground");
+      const rawMutedFg = styles.getPropertyValue("--muted-foreground");
+      const rawPrimary = styles.getPropertyValue("--primary-text");
+      const signature = `${dark ? "1" : "0"}\0${rawCard}\0${rawCardFg}\0${rawMutedFg}\0${rawPrimary}`;
+      if (signature === cachedThemeSignature) {
+        monaco.editor.setTheme("hoprism");
+        return;
+      }
+      const context = getThemeProbeContext();
+      if (!context) return;
+      function readColor(rawValue: string) {
         if (!context) return "";
         context.clearRect(0, 0, 1, 1);
-        context.fillStyle = styles.getPropertyValue(token);
+        context.fillStyle = rawValue;
         context.fillRect(0, 0, 1, 1);
         return `#${Array.from(context.getImageData(0, 0, 1, 1).data.slice(0, 3), (part) => part.toString(16).padStart(2, "0")).join("")}`;
       }
-      const background = readColor("--card");
+      const background = readColor(rawCard);
       monaco.editor.defineTheme("hoprism", {
         base: dark ? "vs-dark" : "vs",
         inherit: true,
@@ -73,11 +95,12 @@ export default function ConfigCode({
         colors: {
           "editor.background": background,
           "editorGutter.background": background,
-          "editor.foreground": readColor("--card-foreground"),
-          "editorLineNumber.foreground": readColor("--muted-foreground"),
-          "editorCursor.foreground": readColor("--primary-text"),
+          "editor.foreground": readColor(rawCardFg),
+          "editorLineNumber.foreground": readColor(rawMutedFg),
+          "editorCursor.foreground": readColor(rawPrimary),
         },
       });
+      cachedThemeSignature = signature;
       monaco.editor.setTheme("hoprism");
     };
     update();
@@ -128,6 +151,7 @@ export default function ConfigCode({
       height="100%"
       width="100%"
       language={language === "js" ? "javascript" : language}
+      defaultValue={value === undefined ? defaultValue : undefined}
       value={value}
       theme="hoprism"
       loading={<EditorSkeleton label={t("editor.initializing")} />}

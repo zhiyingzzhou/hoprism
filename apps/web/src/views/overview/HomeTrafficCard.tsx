@@ -6,9 +6,10 @@ import { Panel } from "@/components/panel/Panel";
 import { TrafficMetrics } from "@/components/traffic/TrafficMetrics";
 import { useI18n } from "@/i18n";
 import type { Backend, Models } from "@/lib/api";
-import { type Snapshot, useExitIp, useStream } from "@/lib/queries/core";
+import { type Connection, type Snapshot, useExitIp, useStream } from "@/lib/queries/core";
 import type { Profile } from "@/lib/queries/profiles";
 import type { TrafficSample } from "@/lib/traffic-canvas";
+import type { StreamSnapshot } from "@/views/connections/model";
 import { AtlasModuleShape, InsightsShape } from "@/visual/NetworkShapes";
 import { TrafficShape } from "@/visual/TrafficShape";
 import { HomeTrafficTabs, type TrafficView } from "../HomeTrafficTabs";
@@ -71,21 +72,88 @@ const reduceConnectionSummary = (
   downloadTotal: snapshot.downloadTotal,
 });
 
+type AtlasStreamState = {
+  connections: Connection[];
+  byId: Map<string, Connection>;
+  received?: boolean;
+  uploadTotal?: number;
+  downloadTotal?: number;
+};
+
 const reduceConnectionsSnapshot = (
-  _: Omit<Snapshot, "connections"> & {
-    connections: NonNullable<Snapshot["connections"]>;
-    received?: boolean;
-  },
-  snapshot: Snapshot,
-) => ({
-  ...snapshot,
-  received: true,
-  connections: Array.isArray(snapshot.connections) ? snapshot.connections : [],
-});
+  previous: AtlasStreamState,
+  snapshot: StreamSnapshot,
+): AtlasStreamState => {
+  if (!snapshot) return previous;
+  if ((snapshot as { delta?: unknown }).delta === true) {
+    const delta = snapshot as {
+      reset?: boolean;
+      connections?: Connection[] | null;
+      updated?: [string, number, number][];
+      removed?: string[];
+      uploadTotal?: number;
+      downloadTotal?: number;
+    };
+    const uploadTotal = delta.uploadTotal ?? previous.uploadTotal;
+    const downloadTotal = delta.downloadTotal ?? previous.downloadTotal;
+    if (delta.connections === null) {
+      return { connections: [], byId: new Map(), received: true, uploadTotal, downloadTotal };
+    }
+    const byId = delta.reset === true ? new Map<string, Connection>() : new Map(previous.byId);
+    let changed = delta.reset === true;
+    if (Array.isArray(delta.connections)) {
+      for (const item of delta.connections) {
+        if (item && typeof item.id === "string" && item.id) {
+          byId.set(item.id, item);
+          changed = true;
+        }
+      }
+    }
+    if (delta.reset !== true && Array.isArray(delta.removed)) {
+      for (const id of delta.removed) {
+        if (byId.delete(id)) changed = true;
+      }
+    }
+    if (delta.reset !== true && Array.isArray(delta.updated)) {
+      for (const tuple of delta.updated) {
+        if (!Array.isArray(tuple) || typeof tuple[0] !== "string") continue;
+        const existing = byId.get(tuple[0]);
+        if (existing) {
+          byId.set(tuple[0], {
+            ...existing,
+            upload: typeof tuple[1] === "number" ? tuple[1] : existing.upload,
+            download: typeof tuple[2] === "number" ? tuple[2] : existing.download,
+          });
+        }
+      }
+    }
+    return {
+      connections: changed ? Array.from(byId.values()) : previous.connections,
+      byId,
+      received: true,
+      uploadTotal,
+      downloadTotal,
+    };
+  }
+  const list = Array.isArray(snapshot.connections) ? snapshot.connections : [];
+  const byId = new Map<string, Connection>();
+  for (const item of list) {
+    if (item && typeof item.id === "string" && item.id) byId.set(item.id, item);
+  }
+  return {
+    connections: list,
+    byId,
+    received: true,
+    uploadTotal: snapshot.uploadTotal,
+    downloadTotal: snapshot.downloadTotal,
+  };
+};
 
 const reduceMemory = (_: { inuse: number } | null, sample: { inuse: number } | null) => sample;
 
 const CONNECTION_SUMMARY_PARAMS = { summary: "1" } as const;
+const CONNECTION_DELTA_PARAMS = { mode: "delta" } as const;
+const initialAtlasState = (): AtlasStreamState => ({ connections: [], byId: new Map() });
 
 function HomeTrafficPlot({ backend, pauseOnBlur }: { backend: Backend; pauseOnBlur: boolean }) {
   const { t } = useI18n();
@@ -197,13 +265,18 @@ function AtlasViewBody({
     () => (exitRegion || exitNode ? { exitRegion, exitNode } : undefined),
     [exitRegion, exitNode],
   );
-  const connections = useStream<
-    Omit<Snapshot, "connections"> & {
-      connections: NonNullable<Snapshot["connections"]>;
-      received?: boolean;
-    },
-    Snapshot
-  >(backend, "connections", { connections: [] }, reduceConnectionsSnapshot);
+  const [atlasFrozen, setAtlasFrozen] = useState(false);
+  const [initialAtlas] = useState(initialAtlasState);
+  const connections = useStream<AtlasStreamState, StreamSnapshot>(
+    backend,
+    "connections",
+    initialAtlas,
+    reduceConnectionsSnapshot,
+    true,
+    undefined,
+    CONNECTION_DELTA_PARAMS,
+    atlasFrozen,
+  );
 
   return (
     <PageLoader
@@ -226,6 +299,7 @@ function AtlasViewBody({
               : undefined
         }
         onFilter={onFilterConnections}
+        onFrozenChange={setAtlasFrozen}
       />
     </PageLoader>
   );

@@ -27,9 +27,9 @@ type configWithDNSPolicies object
 
 var dnsPolicyFields = [...]string{"nameserver-policy", "proxy-server-nameserver-policy"}
 
-func (config *configWithDNSPolicies) decode(unmarshal func(any) error) error {
+func (config *configWithDNSPolicies) UnmarshalYAML(node *yaml.Node) error {
 	var plain object
-	if err := unmarshal(&plain); err != nil {
+	if err := node.Decode(&plain); err != nil {
 		return err
 	}
 	*config = plain
@@ -37,30 +37,68 @@ func (config *configWithDNSPolicies) decode(unmarshal func(any) error) error {
 	if obj(dns["nameserver-policy"]) == nil && obj(dns["proxy-server-nameserver-policy"]) == nil {
 		return nil
 	}
-	var document struct {
-		DNS struct {
-			Nameservers *dnsPolicy `yaml:"nameserver-policy" json:"nameserver-policy"`
-			Proxy       *dnsPolicy `yaml:"proxy-server-nameserver-policy" json:"proxy-server-nameserver-policy"`
-		} `yaml:"dns" json:"dns"`
+	// Decode only the dns child node instead of re-decoding the entire multi-MB YAML tree.
+	root := node
+	if root.Kind == yaml.DocumentNode && len(root.Content) > 0 {
+		root = root.Content[0]
 	}
-	if err := unmarshal(&document); err != nil {
-		return err
-	}
-	if document.DNS.Nameservers != nil {
-		dns["nameserver-policy"] = document.DNS.Nameservers
-	}
-	if document.DNS.Proxy != nil {
-		dns["proxy-server-nameserver-policy"] = document.DNS.Proxy
+	if root.Kind == yaml.MappingNode {
+		for i := 0; i+1 < len(root.Content); i += 2 {
+			if root.Content[i].Value == "dns" {
+				var dnsDoc struct {
+					Nameservers *dnsPolicy `yaml:"nameserver-policy"`
+					Proxy       *dnsPolicy `yaml:"proxy-server-nameserver-policy"`
+				}
+				if err := root.Content[i+1].Decode(&dnsDoc); err != nil {
+					return err
+				}
+				if dnsDoc.Nameservers != nil {
+					dns["nameserver-policy"] = dnsDoc.Nameservers
+				}
+				if dnsDoc.Proxy != nil {
+					dns["proxy-server-nameserver-policy"] = dnsDoc.Proxy
+				}
+				return nil
+			}
+		}
 	}
 	return nil
 }
 
-func (config *configWithDNSPolicies) UnmarshalYAML(node *yaml.Node) error {
-	return config.decode(node.Decode)
-}
-
 func (config *configWithDNSPolicies) UnmarshalJSON(data []byte) error {
-	return config.decode(func(target any) error { return json.Unmarshal(data, target) })
+	var plain object
+	if err := json.Unmarshal(data, &plain); err != nil {
+		return err
+	}
+	*config = plain
+	dns := obj(plain["dns"])
+	if obj(dns["nameserver-policy"]) == nil && obj(dns["proxy-server-nameserver-policy"]) == nil {
+		return nil
+	}
+	// Skip re-parsing heavy proxies/rules slices by extracting only the dns sub-object.
+	var onlyDNS struct {
+		DNS json.RawMessage `json:"dns"`
+	}
+	if err := json.Unmarshal(data, &onlyDNS); err != nil {
+		return err
+	}
+	if len(onlyDNS.DNS) == 0 {
+		return nil
+	}
+	var dnsDoc struct {
+		Nameservers *dnsPolicy `json:"nameserver-policy"`
+		Proxy       *dnsPolicy `json:"proxy-server-nameserver-policy"`
+	}
+	if err := json.Unmarshal(onlyDNS.DNS, &dnsDoc); err != nil {
+		return err
+	}
+	if dnsDoc.Nameservers != nil {
+		dns["nameserver-policy"] = dnsDoc.Nameservers
+	}
+	if dnsDoc.Proxy != nil {
+		dns["proxy-server-nameserver-policy"] = dnsDoc.Proxy
+	}
+	return nil
 }
 
 func dnsTargets(value any) object {

@@ -24,8 +24,7 @@ import {
 import { ProxyItem } from "@/components/proxies/ProxyItem";
 import { IconBtn } from "@/components/ui/Button";
 import { useI18n } from "@/i18n";
-import { type Backend, type Models, qc } from "@/lib/api";
-import { sourceQueryKey } from "@/lib/backend-sources";
+import type { Backend, Models } from "@/lib/api";
 import { usePermissions } from "@/lib/permissions";
 import type { ProxyNode } from "@/lib/queries/core";
 import { createDelaySnapshot, type DelaySnapshot } from "./delay-order";
@@ -115,18 +114,10 @@ export function GroupLane({
   function patchHead(group: string, changes: Partial<GroupHead>) {
     if (changes.open && !head(group).open) {
       const wantsDelay = (changes.sort ?? head(group).sort) === "delay";
-      if (wantsDelay) pendingExpandRefresh.current.add(group);
-      void qc
-        .invalidateQueries({
-          queryKey: sourceQueryKey("core", backend, "proxies"),
-        })
-        .finally(() => {
-          if (!pendingExpandRefresh.current.delete(group)) return;
-          const latest = latestGroupDelay.current;
-          const currentGroup = latest.groups.find((item) => item.name === group);
-          if (!currentGroup) return;
-          const currentHead = latest.head(group);
-          if (!currentHead.open || currentHead.sort !== "delay") return;
+      if (wantsDelay) {
+        const latest = latestGroupDelay.current;
+        const currentGroup = latest.groups.find((item) => item.name === group);
+        if (currentGroup) {
           const revision = latest.groupRevision(group);
           setDelaySnapshots((previous) => ({
             ...previous,
@@ -136,7 +127,8 @@ export function GroupLane({
               revision,
             ),
           }));
-        });
+        }
+      }
     }
     patch(group, changes);
   }

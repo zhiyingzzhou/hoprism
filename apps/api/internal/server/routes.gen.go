@@ -4,6 +4,7 @@ package server
 var routePolicies = map[string]routePolicy{
 	"GET /api/metrics":                                        {mode: localBoundary, serialize: false, access: accessAdmin},
 	"GET /api/health":                                         {mode: localBoundary, serialize: false, access: accessPublic},
+	"GET /api/bootstrap":                                      {mode: localBoundary, serialize: false, access: accessPublic},
 	"GET /api/auth/session":                                   {mode: localBoundary, serialize: false, access: accessPublic},
 	"POST /api/auth/setup":                                    {mode: stagedBoundary, serialize: false, access: accessPublic},
 	"POST /api/auth/login":                                    {mode: stagedBoundary, serialize: false, access: accessPublic},
@@ -46,6 +47,7 @@ var routePolicies = map[string]routePolicy{
 	"GET /api/backends/{backend}/unlock":                      {mode: stagedBoundary, serialize: false, access: accessBackendReadonly},
 	"POST /api/backends/{backend}/unlock":                     {mode: stagedBoundary, serialize: false, access: accessBackendOperate},
 	"GET /api/backends/{backend}/ip-info":                     {mode: stagedBoundary, serialize: false, access: accessBackendReadonly},
+	"POST /api/backends/{backend}/delays":                     {mode: stagedBoundary, serialize: false, access: accessBackendOperate},
 	"POST /api/backends/{backend}/core":                       {mode: stagedBoundary, serialize: false, access: accessBackendReadonly},
 	"DELETE /api/backends/{backend}/logs":                     {mode: localBoundary, serialize: false, access: accessBackendOperate},
 	"GET /api/backends/{backend}/stream/{topic}":              {mode: streamBoundary, serialize: false, access: accessBackendReadonly},

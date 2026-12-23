@@ -422,6 +422,286 @@ func PanelHandler(api http.Handler, files http.FileSystem) http.Handler {
 var hashedAsset = regexp.MustCompile(`(?:^|/)(?:hoprism-[a-f0-9]{16}/|[^/]+-[A-Za-z0-9_-]{8,}\.[a-z0-9]+$)`)
 
 func panelHandlerWithBoot(api http.Handler, files http.FileSystem, resolveBoot bootResolver) http.Handler {
+	return panelHandlerWithOptions(api, files, resolveBoot, false)
+}
+
+type indexedAsset struct {
+	contentType  string
+	cacheControl string
+	etag         string
+	etagGZ       string
+	plain        []byte
+	gz           []byte
+	varyEncoding bool
+}
+
+type indexedBootVariant struct {
+	etag   string
+	etagGZ string
+	plain  []byte
+	gz     []byte
+}
+
+func compressBestSpeed(data []byte) []byte {
+	var buf bytes.Buffer
+	zw, err := gzip.NewWriterLevel(&buf, gzip.BestSpeed)
+	if err != nil {
+		return nil
+	}
+	if _, err := zw.Write(data); err != nil {
+		_ = zw.Close()
+		return nil
+	}
+	if err := zw.Close(); err != nil {
+		return nil
+	}
+	return buf.Bytes()
+}
+
+func buildImmutablePanelIndex(files http.FileSystem) (map[string]*indexedAsset, map[string]map[string]*indexedBootVariant, bool) {
+	assets := make(map[string]*indexedAsset, 96)
+	var rawIndex []byte
+	var rawManifest []byte
+
+	var walk func(dir string) bool
+	walk = func(dir string) bool {
+		f, err := files.Open(dir)
+		if err != nil {
+			return false
+		}
+		defer func() { _ = f.Close() }()
+		entries, err := f.Readdir(-1)
+		if err != nil {
+			return false
+		}
+		for _, info := range entries {
+			name := info.Name()
+			full := name
+			if dir != "." && dir != "" {
+				full = dir + "/" + name
+			}
+			if info.IsDir() {
+				if !walk(full) {
+					return false
+				}
+				continue
+			}
+			if !info.Mode().IsRegular() || info.Size() > (16<<20) {
+				continue
+			}
+			rf, rErr := files.Open(full)
+			if rErr != nil {
+				continue
+			}
+			data, readErr := io.ReadAll(io.LimitReader(rf, (16<<20)+1))
+			_ = rf.Close()
+			if readErr != nil || len(data) > (16<<20) {
+				continue
+			}
+			if full == bootManifestFile {
+				rawManifest = data
+				continue
+			}
+			if full == "index.html" {
+				rawIndex = data
+			}
+			isGZ := strings.HasSuffix(full, ".gz")
+			logical := full
+			if isGZ {
+				logical = strings.TrimSuffix(full, ".gz")
+			}
+			ext := path.Ext(logical)
+			isAsset := strings.HasPrefix(logical, "assets/") || (strings.Contains(logical, "/") && hashedAsset.MatchString(logical))
+			entry := assets[logical]
+			if entry == nil {
+				ct := mime.TypeByExtension(ext)
+				if ext == ".webmanifest" {
+					ct = "application/manifest+json"
+				}
+				cc := "no-cache"
+				if isAsset {
+					cc = "public, max-age=31536000, immutable"
+				}
+				entry = &indexedAsset{
+					contentType:  ct,
+					cacheControl: cc,
+					varyEncoding: isAsset && (ext == ".js" || ext == ".css" || ext == ".svg"),
+				}
+				assets[logical] = entry
+			}
+			if isGZ {
+				entry.gz = data
+				entry.etagGZ = sha256ETag(data)
+			} else {
+				entry.plain = data
+				entry.etag = sha256ETag(data)
+			}
+		}
+		return true
+	}
+	if !walk(".") || len(rawIndex) == 0 {
+		return nil, nil, false
+	}
+	// Pre-compress small non-hashed HTML/JS/SW/CSS assets for zero-alloc gzip delivery.
+	for logical, entry := range assets {
+		if entry.gz == nil && len(entry.plain) >= 1024 && len(entry.plain) <= (2<<20) {
+			ext := path.Ext(logical)
+			if ext == ".html" || ext == ".js" || ext == ".css" || ext == ".svg" || ext == ".webmanifest" {
+				if gz := compressBestSpeed(entry.plain); len(gz) > 0 && len(gz) < len(entry.plain) {
+					entry.gz = gz
+					entry.etagGZ = sha256ETag(gz)
+					entry.varyEncoding = true
+				}
+			}
+		}
+	}
+	var variants map[string]map[string]*indexedBootVariant
+	if len(rawManifest) > 0 {
+		var manifest bootManifest
+		if json.Unmarshal(rawManifest, &manifest) == nil && len(manifest) > 0 {
+			variants = make(map[string]map[string]*indexedBootVariant, len(manifest))
+			for lang, surfaces := range manifest {
+				langMap := make(map[string]*indexedBootVariant, len(surfaces))
+				for surface, markup := range surfaces {
+					if rendered, ok := renderBootHTML(rawIndex, lang, surface, markup); ok {
+						v := &indexedBootVariant{
+							etag:  sha256ETag(rendered),
+							plain: rendered,
+						}
+						if gz := compressBestSpeed(rendered); len(gz) > 0 && len(gz) < len(rendered) {
+							v.gz = gz
+							v.etagGZ = v.etag
+						}
+						langMap[surface] = v
+					}
+				}
+				variants[lang] = langMap
+			}
+		}
+	}
+	return assets, variants, true
+}
+
+func writeIndexedBytes(w http.ResponseWriter, r *http.Request, etag, contentType, cacheControl string, varyEncoding bool, encoding string, body []byte) {
+	if cacheControl != "" {
+		w.Header().Set("Cache-Control", cacheControl)
+	}
+	if varyEncoding {
+		w.Header().Add("Vary", "Accept-Encoding")
+	}
+	if etag != "" {
+		w.Header().Set("ETag", etag)
+		if inm := r.Header.Get("If-None-Match"); inm != "" && inm == etag {
+			w.WriteHeader(http.StatusNotModified)
+			return
+		}
+	}
+	if contentType != "" {
+		w.Header().Set("Content-Type", contentType)
+	}
+	if encoding != "" {
+		w.Header().Set("Content-Encoding", encoding)
+	}
+	w.Header().Set("Content-Length", strconv.Itoa(len(body)))
+	if r.Method == http.MethodHead {
+		w.WriteHeader(http.StatusOK)
+		return
+	}
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(body)
+}
+
+func panelHandlerWithOptions(api http.Handler, files http.FileSystem, resolveBoot bootResolver, immutable bool) http.Handler {
+	if immutable {
+		if assets, variants, ok := buildImmutablePanelIndex(files); ok {
+			mux := http.NewServeMux()
+			mux.Handle("/api", api)
+			mux.Handle("/api/", api)
+			mux.Handle("/metrics", api)
+			mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+				if r.Method != http.MethodGet && r.Method != http.MethodHead {
+					w.Header().Set("Allow", "GET, HEAD")
+					http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+					return
+				}
+				name := strings.TrimPrefix(r.URL.Path, "/")
+				if name == "" {
+					name = "index.html"
+				}
+				if !fs.ValidPath(strings.TrimSuffix(name, "/")) || strings.TrimSuffix(name, "/") == bootManifestFile {
+					http.NotFound(w, r)
+					return
+				}
+				entry := assets[name]
+				if entry == nil {
+					isAsset := strings.HasPrefix(name, "assets/") || (strings.Contains(name, "/") && hashedAsset.MatchString(name))
+					if !isAsset && path.Ext(name) == "" {
+						name = "index.html"
+						entry = assets[name]
+					}
+				}
+				if entry == nil {
+					http.NotFound(w, r)
+					return
+				}
+				if name == "index.html" && resolveBoot != nil && len(variants) > 0 {
+					hint := resolveBoot(r)
+					cc := "no-cache"
+					if hint.private {
+						cc = "no-cache, private"
+						w.Header().Add("Vary", "Cookie")
+					}
+					w.Header().Add("Vary", "Accept-Language")
+					lang := hint.lang
+					if lang != "en-US" {
+						lang = "zh-CN"
+					}
+					v := variants[lang][hint.surface]
+					if v == nil {
+						v = variants[lang][bootSurfacePending]
+					}
+					if v != nil {
+						if len(v.gz) > 0 && acceptsGzip(r.Header.Get("Accept-Encoding")) {
+							writeIndexedBytes(w, r, v.etagGZ, "text/html; charset=utf-8", cc, true, "gzip", v.gz)
+							return
+						}
+						writeIndexedBytes(w, r, v.etag, "text/html; charset=utf-8", cc, len(v.gz) > 0, "", v.plain)
+						return
+					}
+				}
+				wantGZ := len(entry.gz) > 0 && acceptsGzip(r.Header.Get("Accept-Encoding"))
+				if wantGZ {
+					etag := entry.etag
+					if etag == "" {
+						etag = entry.etagGZ
+					}
+					writeIndexedBytes(w, r, etag, entry.contentType, entry.cacheControl, entry.varyEncoding, "gzip", entry.gz)
+					return
+				}
+				if len(entry.plain) > 0 {
+					writeIndexedBytes(w, r, entry.etag, entry.contentType, entry.cacheControl, entry.varyEncoding, "", entry.plain)
+					return
+				}
+				// Gzip-only asset requested without gzip support: decompress once lazily.
+				zr, err := gzip.NewReader(bytes.NewReader(entry.gz))
+				if err != nil {
+					http.Error(w, "could not decode compressed asset", http.StatusInternalServerError)
+					return
+				}
+				plain, readErr := io.ReadAll(io.LimitReader(zr, 32<<20))
+				_ = zr.Close()
+				if readErr != nil {
+					http.Error(w, "could not read compressed asset", http.StatusInternalServerError)
+					return
+				}
+				writeIndexedBytes(w, r, entry.etagGZ, entry.contentType, entry.cacheControl, entry.varyEncoding, "", plain)
+			})
+			return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				setSecurityHeaders(w)
+				mux.ServeHTTP(w, r)
+			})
+		}
+	}
 	cache := newPanelAssetCache()
 	mux := http.NewServeMux()
 	mux.Handle("/api", api)
@@ -459,6 +739,12 @@ func panelHandlerWithBoot(api http.Handler, files http.FileSystem, resolveBoot b
 					w.Header().Set("Content-Type", contentType)
 				}
 				if acceptsGzip(r.Header.Get("Accept-Encoding")) {
+					etag := `"` + strconv.FormatInt(info.Size(), 36) + "-" + strconv.FormatInt(info.ModTime().UnixNano(), 36) + `"`
+					w.Header().Set("ETag", etag)
+					if r.Header.Get("If-None-Match") == etag {
+						w.WriteHeader(http.StatusNotModified)
+						return
+					}
 					w.Header().Set("Content-Encoding", "gzip")
 					http.ServeContent(w, r, name, info.ModTime(), compressed)
 					return
@@ -600,6 +886,117 @@ func acceptsGzip(header string) bool {
 		wildcard = allowed
 	}
 	return wildcard
+}
+
+var apiGzipPool = sync.Pool{
+	New: func() any {
+		zw, _ := gzip.NewWriterLevel(io.Discard, gzip.BestSpeed)
+		return zw
+	},
+}
+
+type apiGzipWriter struct {
+	http.ResponseWriter
+	req          *http.Request
+	buf          bytes.Buffer
+	status       int
+	wroteHeader  bool
+	passthrough  bool
+	headerDecide bool
+}
+
+func (g *apiGzipWriter) shouldCompress() bool {
+	if g.status != http.StatusOK {
+		return false
+	}
+	h := g.Header()
+	if h.Get("Content-Encoding") != "" {
+		return false
+	}
+	ct := h.Get("Content-Type")
+	return strings.HasPrefix(ct, "application/json")
+}
+
+func (g *apiGzipWriter) WriteHeader(code int) {
+	if g.wroteHeader {
+		return
+	}
+	g.status = code
+	g.wroteHeader = true
+	if !g.shouldCompress() {
+		g.passthrough = true
+		g.ResponseWriter.WriteHeader(code)
+	}
+}
+
+func (g *apiGzipWriter) Write(p []byte) (int, error) {
+	if !g.wroteHeader {
+		g.WriteHeader(http.StatusOK)
+	}
+	if g.passthrough {
+		return g.ResponseWriter.Write(p)
+	}
+	if !g.headerDecide {
+		if !g.shouldCompress() {
+			g.passthrough = true
+			g.ResponseWriter.WriteHeader(g.status)
+			return g.ResponseWriter.Write(p)
+		}
+		g.headerDecide = true
+	}
+	return g.buf.Write(p)
+}
+
+func (g *apiGzipWriter) finish() {
+	if !g.wroteHeader {
+		return
+	}
+	if g.passthrough {
+		return
+	}
+	raw := g.buf.Bytes()
+	h := g.Header()
+	if len(raw) >= 1024 && acceptsGzip(g.req.Header.Get("Accept-Encoding")) {
+		var compressed bytes.Buffer
+		zw := apiGzipPool.Get().(*gzip.Writer)
+		zw.Reset(&compressed)
+		_, wErr := zw.Write(raw)
+		cErr := zw.Close()
+		zw.Reset(io.Discard)
+		apiGzipPool.Put(zw)
+		if wErr == nil && cErr == nil && compressed.Len() < len(raw) {
+			h.Del("Content-Length")
+			h.Set("Content-Encoding", "gzip")
+			h.Add("Vary", "Accept-Encoding")
+			g.ResponseWriter.WriteHeader(g.status)
+			_, _ = g.ResponseWriter.Write(compressed.Bytes())
+			return
+		}
+	}
+	g.ResponseWriter.WriteHeader(g.status)
+	if len(raw) > 0 {
+		_, _ = g.ResponseWriter.Write(raw)
+	}
+}
+
+func (g *apiGzipWriter) Unwrap() http.ResponseWriter {
+	return g.ResponseWriter
+}
+
+func apiGzipMiddleware(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodHead ||
+			!acceptsGzip(r.Header.Get("Accept-Encoding")) ||
+			strings.EqualFold(r.Header.Get("Upgrade"), "websocket") ||
+			strings.HasSuffix(r.URL.Path, "/delays") ||
+			strings.Contains(r.URL.Path, "/stream/") {
+			next.ServeHTTP(w, r)
+			return
+		}
+		gw := &apiGzipWriter{ResponseWriter: w, req: r, status: http.StatusOK}
+		defer gw.finish()
+		next.ServeHTTP(gw, r)
+	})
 }
 
 func setSecurityHeaders(w http.ResponseWriter) {

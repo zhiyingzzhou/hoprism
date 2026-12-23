@@ -15,6 +15,12 @@ import (
 )
 
 func (s *Server) loadProxyPAC() (pac.Stored, error) {
+	if ws, err := s.currentWorkspace(); err == nil {
+		if entry, ok := ws.pacByBackend[s.instanceID()]; ok {
+			return entry.stored, nil
+		}
+		return pac.Stored{Draft: contract.ProxyPACDraft{Bypass: []string{}}}, nil
+	}
 	var entry pac.Stored
 	err := s.getKV(s.libraryKey("proxy-pac"), &entry)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -132,6 +138,29 @@ func (s *Server) writeProxyPAC(w http.ResponseWriter, r *http.Request, target co
 func (s *Server) ServeProxyPAC(w http.ResponseWriter, r *http.Request, id, token string) {
 	if len(token) != 48 {
 		problem.WriteCoded(w, r, http.StatusNotFound, "PAC_NOT_FOUND", "找不到代理配置", "Proxy configuration not found.")
+		return
+	}
+	if ws, err := s.currentWorkspace(); err == nil {
+		if _, epErr := ws.expectedEndpoint(id, nil); epErr != nil {
+			problem.WriteCoded(w, r, http.StatusNotFound, "PAC_NOT_FOUND", "找不到代理配置", "Proxy configuration not found.")
+			return
+		}
+		cached, ok := ws.pacByBackend[id]
+		if !ok || len(cached.body) == 0 || subtle.ConstantTimeCompare([]byte(cached.stored.Token), []byte(token)) != 1 {
+			problem.WriteCoded(w, r, http.StatusNotFound, "PAC_NOT_FOUND", "找不到代理配置", "Proxy configuration not found.")
+			return
+		}
+		w.Header().Set("Content-Type", pac.MediaType)
+		w.Header().Set("Content-Security-Policy", "default-src 'none'; sandbox")
+		w.Header().Set("ETag", cached.etag)
+		if r.Header.Get("If-None-Match") == cached.etag {
+			w.WriteHeader(http.StatusNotModified)
+			return
+		}
+		w.Header().Set("Content-Length", strconv.Itoa(len(cached.body)))
+		if r.Method != http.MethodHead {
+			_, _ = w.Write(cached.body)
+		}
 		return
 	}
 	if _, err := s.endpoint(id); err != nil {

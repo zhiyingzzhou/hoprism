@@ -191,8 +191,17 @@ function appendParsedFrames(bucket: SourceLogBucket, frames: WireLogFrame[]) {
   if (!incoming.length) return;
   bucket.receivedTotal += incoming.length;
   const limit = maxLogEntries;
-  const recent = incoming.length > limit ? incoming.slice(-limit) : incoming;
-  bucket.entries = recent.reverse().concat(bucket.entries.slice(0, limit - recent.length));
+  const start = incoming.length > limit ? incoming.length - limit : 0;
+  const addCount = incoming.length - start;
+  const keepCount = Math.min(bucket.entries.length, limit - addCount);
+  const next = new Array<LogEntry>(addCount + keepCount);
+  for (let i = 0; i < addCount; i++) {
+    next[i] = incoming[incoming.length - 1 - i] as LogEntry;
+  }
+  for (let i = 0; i < keepCount; i++) {
+    next[addCount + i] = bucket.entries[i] as LogEntry;
+  }
+  bucket.entries = next;
   emit(bucket);
 }
 
@@ -369,11 +378,12 @@ export async function clearBackendLogs(backend: Backend): Promise<boolean> {
   return true;
 }
 
-export function useLogStream(backend: Backend, cap: number): LogSnapshot {
+export function useLogStream(backend: Backend, cap: number, freezeEntries = false): LogSnapshot {
   const { id, sourceVersion } = backend;
   const key = sourceKey(backend);
 
   const latestRef = useRef({ backend, cap });
+  const frozenRef = useRef<LogSnapshot | null>(null);
   useLayoutEffect(() => {
     latestRef.current = { backend, cap };
     const bucket = buckets.get(key);
@@ -382,6 +392,11 @@ export function useLogStream(backend: Backend, cap: number): LogSnapshot {
       bucket.backend = backend;
     }
   }, [key, backend, cap]);
+  if (!freezeEntries) {
+    frozenRef.current = null;
+  } else if (!frozenRef.current) {
+    frozenRef.current = buckets.get(key)?.snapshot ?? emptySnapshot;
+  }
 
   useEffect(() => {
     if (!currentSource(id, sourceVersion)) return;
@@ -416,7 +431,15 @@ export function useLogStream(backend: Backend, cap: number): LogSnapshot {
     [key],
   );
 
-  const getSnapshot = useCallback(() => buckets.get(key)?.snapshot ?? emptySnapshot, [key]);
+  const getSnapshot = useCallback(() => {
+    const current = buckets.get(key)?.snapshot ?? emptySnapshot;
+    if (!freezeEntries) return current;
+    if (frozenRef.current && frozenRef.current.status === current.status) return frozenRef.current;
+    frozenRef.current = frozenRef.current
+      ? { ...frozenRef.current, status: current.status }
+      : current;
+    return frozenRef.current;
+  }, [key, freezeEntries]);
 
   return useSyncExternalStore(subscribe, getSnapshot);
 }

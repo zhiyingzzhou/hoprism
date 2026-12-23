@@ -2,16 +2,25 @@ import type { components } from "@hoprism/contract";
 import { tr } from "../../i18n/messages.ts";
 
 export type Rule = components["schemas"]["Rule"];
-export type IndexedRule = Rule & { index: number };
+export type IndexedRule = Rule & { index: number; searchLower?: string; payloadLower?: string };
 export const indexRules = (rules: Rule[]): IndexedRule[] =>
-  rules.map((rule, index) => ({ ...rule, index: rule.index ?? index }));
+  rules.map((rule, index) => {
+    const payload = rule.payload ?? "";
+    const payloadLower = payload.toLowerCase();
+    return {
+      ...rule,
+      index: rule.index ?? index,
+      payloadLower,
+      searchLower: `${rule.type} ${payload} ${rule.proxy}`.toLowerCase(),
+    };
+  });
 export function disabledState(rule: Rule, kind: string) {
   if (kind === "refind") return rule.uuid ? (rule.disabled ?? false) : undefined;
   return rule.extra?.disabled ?? rule.disabled;
 }
-export const matchKey = (type: string, payload?: string) => JSON.stringify([type, payload ?? ""]);
+export const matchKey = (type: string, payload?: string) => `${type}\0${payload ?? ""}`;
 export const identity = (rule: IndexedRule) =>
-  JSON.stringify([rule.uuid ?? rule.index, rule.type, rule.payload ?? "", rule.proxy]);
+  `${rule.uuid ?? rule.index}\0${rule.type}\0${rule.payload ?? ""}\0${rule.proxy}`;
 
 export function resolveSelection(wanted: IndexedRule[], current: IndexedRule[], kind: string) {
   const available = new Map(current.map((rule) => [identity(rule), rule]));

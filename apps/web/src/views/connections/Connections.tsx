@@ -52,6 +52,7 @@ import { type Layout, layoutKey, loadLayout } from "./preferences";
 const LayoutSettings = lazy(() => import("./LayoutSettings")),
   ConnectionDetail = lazy(() => import("./ConnectionDetail"));
 const noLabels: Record<string, string> = {};
+const deltaStreamParams = { mode: "delta" };
 
 export default function Connections() {
   const { t } = useI18n();
@@ -76,7 +77,7 @@ export default function Connections() {
       receiveSnapshot,
       true,
       undefined,
-      undefined,
+      deltaStreamParams,
       !!paused,
     );
   const [layout, change] = useDeviceSetting(layoutKey, loadLayout, notice),
@@ -98,18 +99,62 @@ export default function Connections() {
   const match = useSearchMatcher(deferredFilter, flags);
   const table = !layout.cards && !layout.list;
   const input = paused ?? (history ? stream.state.closed : stream.state.active);
-  const samples = useMemo(
+  const canHoverFreeze = !history && !paused && !selection;
+  const hoverContext = useMemo(
     () =>
-      querySamples(
-        input,
-        deferredFilter,
-        table ? layout.sort : order,
-        table ? layout.direction : "desc",
-        format,
-        match.test,
-      ),
-    [input, deferredFilter, table, order, layout.sort, layout.direction, format, match],
+      canHoverFreeze
+        ? JSON.stringify([
+            deferredFilter,
+            flags,
+            table,
+            order,
+            layout.sort,
+            layout.direction,
+            layout.cards,
+            layout.list,
+            layout.group,
+          ])
+        : "",
+    [
+      canHoverFreeze,
+      deferredFilter,
+      flags,
+      table,
+      order,
+      layout.sort,
+      layout.direction,
+      layout.cards,
+      layout.list,
+      layout.group,
+    ],
   );
+  const activeHoverOrder =
+    hoverOrder && hoverOrder.context === hoverContext ? hoverOrder.rank : null;
+  const filteredSamples = useMemo(
+    () =>
+      activeHoverOrder
+        ? querySamples(input, deferredFilter, "", "asc", format, match.test)
+        : querySamples(
+            input,
+            deferredFilter,
+            table ? layout.sort : order,
+            table ? layout.direction : "desc",
+            format,
+            match.test,
+          ),
+    [
+      input,
+      deferredFilter,
+      table,
+      order,
+      layout.sort,
+      layout.direction,
+      format,
+      match,
+      activeHoverOrder,
+    ],
+  );
+  const samples = filteredSamples;
   const prevHistory = useRef(history);
   useEffect(() => {
     if (prevHistory.current === history) return;
@@ -142,37 +187,6 @@ export default function Connections() {
     [],
   );
   const closeDetail = useCallback(() => setSelection(null), []);
-  const canHoverFreeze = !history && !paused && !selection;
-  const hoverContext = useMemo(
-    () =>
-      canHoverFreeze
-        ? JSON.stringify([
-            deferredFilter,
-            flags,
-            table,
-            order,
-            layout.sort,
-            layout.direction,
-            layout.cards,
-            layout.list,
-            layout.group,
-          ])
-        : "",
-    [
-      canHoverFreeze,
-      deferredFilter,
-      flags,
-      table,
-      order,
-      layout.sort,
-      layout.direction,
-      layout.cards,
-      layout.list,
-      layout.group,
-    ],
-  );
-  const activeHoverOrder =
-    hoverOrder && hoverOrder.context === hoverContext ? hoverOrder.rank : null;
   const orderedSamples = useMemo(
     () => applyConnectionOrder(samples, activeHoverOrder),
     [samples, activeHoverOrder],

@@ -32,6 +32,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/bootstrap": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["Bootstrap"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/auth/session": {
         parameters: {
             query?: never;
@@ -544,6 +560,25 @@ export interface paths {
         get: operations["BackendIpInfo"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/backends/{backend}/delays": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                backend: components["parameters"]["Backend"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Probe multiple proxy nodes concurrently through the selected controller and stream NDJSON result batches. */
+        post: operations["BatchDelays"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1801,7 +1836,7 @@ export interface components {
         }[] | string | number | boolean;
         CoreRequest: {
             /** @enum {string} */
-            op: "block" | "capabilities" | "close" | "closeAll" | "closeFiltered" | "config" | "connections" | "createNode" | "createProvider" | "createSource" | "datapath" | "delay" | "deleteDNS" | "deleteDNSName" | "deleteNode" | "deleteProvider" | "disableRules" | "dns" | "dnsCache" | "dnsLog" | "dnsRules" | "flow" | "flows" | "flushDNS" | "flushFakeIP" | "flushWeights" | "geo" | "group" | "groupDelay" | "groups" | "memory" | "memoryHistory" | "node" | "nodes" | "outbounds" | "patch" | "patchGroup" | "patchRuntime" | "probe" | "provider" | "providerDelay" | "providers" | "proxies" | "refreshProvider" | "refreshRuleProvider" | "reload" | "restart" | "resume" | "ruleProviders" | "rules" | "runtime" | "runtimeSettings" | "saveSource" | "select" | "source" | "stats" | "suspend" | "testProvider" | "toggleRule" | "trace" | "trafficHistory" | "unfix" | "updateGeo" | "upgradeCore" | "upgradeUI" | "validate" | "version" | "weights";
+            op: "block" | "capabilities" | "close" | "closeAll" | "closeBatch" | "closeFiltered" | "config" | "connections" | "createNode" | "createProvider" | "createSource" | "datapath" | "delay" | "deleteDNS" | "deleteDNSName" | "deleteNode" | "deleteProvider" | "disableRules" | "dns" | "dnsCache" | "dnsLog" | "dnsRules" | "flow" | "flows" | "flushDNS" | "flushFakeIP" | "flushWeights" | "geo" | "group" | "groupDelay" | "groups" | "memory" | "memoryHistory" | "node" | "nodes" | "outbounds" | "patch" | "patchGroup" | "patchRuntime" | "probe" | "provider" | "providerDelay" | "providers" | "proxies" | "refreshProvider" | "refreshRuleProvider" | "reload" | "restart" | "resume" | "ruleProviders" | "rules" | "rulesSummary" | "runtime" | "runtimeSettings" | "saveSource" | "select" | "source" | "stats" | "suspend" | "testProvider" | "toggleRule" | "trace" | "trafficHistory" | "unfix" | "updateGeo" | "upgradeCore" | "upgradeUI" | "validate" | "version" | "weights";
             name?: string;
             member?: string;
             /** @description Native dae revision or SHA-256 for a conditional write */
@@ -2265,6 +2300,50 @@ export interface components {
             group: string;
             settings: components["schemas"]["Preferences"];
         };
+        BootstrapResponse: {
+            session: components["schemas"]["AuthSession"];
+            preferences?: components["schemas"]["Preferences"];
+            backends?: components["schemas"]["Backend"][];
+        };
+        RuleHitStat: {
+            index: number;
+            type: string;
+            payload: string;
+            proxy: string;
+            /** Format: int64 */
+            count: number;
+        };
+        RulesSummary: {
+            rulesCount: number;
+            measuredHit: number;
+            /** Format: int64 */
+            totalHit: number;
+            topHit: components["schemas"]["RuleHitStat"][];
+            measuredMiss: number;
+            /** Format: int64 */
+            totalMiss: number;
+            topMiss: components["schemas"]["RuleHitStat"][];
+        };
+        BatchDelayTarget: {
+            key: string;
+            name: string;
+            provider?: string;
+        };
+        BatchDelayRequest: {
+            url: string;
+            timeout: number;
+            targets: components["schemas"]["BatchDelayTarget"][];
+        };
+        BatchDelayResult: {
+            delay?: number;
+            error?: string;
+            timeout?: boolean;
+        };
+        BatchDelayChunk: {
+            results: {
+                [key: string]: components["schemas"]["BatchDelayResult"];
+            };
+        };
     };
     responses: {
         /** @description Success */
@@ -2343,6 +2422,27 @@ export interface operations {
                     };
                 };
             };
+        };
+    };
+    Bootstrap: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Initial session */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BootstrapResponse"];
+                };
+            };
+            default: components["responses"]["Error"];
         };
     };
     AuthSession: {
@@ -3271,6 +3371,46 @@ export interface operations {
             default: components["responses"]["Error"];
         };
     };
+    BatchDelays: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Optional expected sourceVersion. A changed or removed source returns HTTP 409 with controller.reason source_changed. */
+                "X-Hoprism-Source"?: components["parameters"]["ExpectedSource"];
+            };
+            path: {
+                backend: components["parameters"]["Backend"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BatchDelayRequest"];
+            };
+        };
+        responses: {
+            /** @description Streamed NDJSON chunks of BatchDelayChunk objects */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/x-ndjson": string;
+                    "application/json": components["schemas"]["BatchDelayChunk"];
+                };
+            };
+            /** @description A changed or removed source returns controller.reason source_changed. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
     CoreOperation: {
         parameters: {
             query?: never;
@@ -3352,6 +3492,8 @@ export interface operations {
                 limit?: number;
                 /** @description When true on connections, emits lightweight aggregate frames (uploadTotal, downloadTotal, connectionCount) instead of the full connection list. */
                 summary?: boolean;
+                /** @description Optional connections stream mode. When delta, emits an initial snapshot followed by incremental delta frames. */
+                mode?: "full" | "delta";
             };
             header?: never;
             path: {
@@ -4710,7 +4852,10 @@ export interface operations {
     };
     PreviewActivation: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description When true, omits currentYaml and candidateYaml to return only the unified diff and summary. */
+                omitFullYaml?: boolean;
+            };
             header: {
                 /** @description The selected backend's sourceVersion. Missing values return 428 and stale values return 409. */
                 "X-Hoprism-Source": components["parameters"]["RequiredSource"];
@@ -4815,7 +4960,10 @@ export interface operations {
     };
     PreviewRevision: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description When true, omits currentYaml and candidateYaml to return only the unified diff and summary. */
+                omitFullYaml?: boolean;
+            };
             header: {
                 /** @description The selected backend's sourceVersion. Missing values return 428 and stale values return 409. */
                 "X-Hoprism-Source": components["parameters"]["RequiredSource"];

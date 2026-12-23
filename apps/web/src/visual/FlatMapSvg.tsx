@@ -1,4 +1,4 @@
-import type { Ref } from "react";
+import { type Ref, useMemo } from "react";
 import { useI18n } from "@/i18n";
 import { countryName } from "@/lib/region";
 import { type MapGeometry, mapProjection } from "./globe-geometry";
@@ -16,7 +16,7 @@ export function MapLayers({
   layerRef?: Ref<SVGGElement>;
 }) {
   const { t, language } = useI18n();
-  const projection = flat ? mapProjection() : null;
+  const projection = useMemo(() => (flat ? mapProjection() : null), [flat]);
   return (
     <g ref={layerRef}>
       {data.arcs.map(({ from, to, count, relay, line }) => (

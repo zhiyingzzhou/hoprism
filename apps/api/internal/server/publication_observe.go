@@ -6,11 +6,11 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io"
 	"maps"
 	"net/http"
 	"slices"
 	"strings"
-	"sync"
 
 	"go.yaml.in/yaml/v3"
 	"golang.org/x/sync/errgroup"
@@ -192,18 +192,17 @@ func observeCoreWithConfig(ctx context.Context, ep coreclient.Endpoint, preloade
 			return live, err
 		}
 	} else {
+		group, groupCtx := errgroup.WithContext(ctx)
 		var proxiesErr, configsErr error
-		var wg sync.WaitGroup
-		wg.Add(2)
-		go func() {
-			defer wg.Done()
-			proxiesErr = read(ctx, "/proxies", &proxies)
-		}()
-		go func() {
-			defer wg.Done()
-			configsErr = read(ctx, "/configs", &general)
-		}()
-		wg.Wait()
+		group.Go(func() error {
+			proxiesErr = read(groupCtx, "/proxies", &proxies)
+			return nil
+		})
+		group.Go(func() error {
+			configsErr = read(groupCtx, "/configs", &general)
+			return nil
+		})
+		_ = group.Wait()
 		live.Proxies = proxies.Proxies
 		if proxiesErr != nil {
 			return live, proxiesErr
@@ -282,25 +281,44 @@ func (live coreObservation) selections() map[string]string {
 	return selected
 }
 
+// trimTrailingNL strips the single '\n' appended by json.Encoder.Encode so streamed
+// hashes match json.Marshal byte-for-byte with O(1) memory overhead.
+type trimTrailingNL struct {
+	w       io.Writer
+	pending bool
+}
+
+func (t *trimTrailingNL) Write(p []byte) (int, error) {
+	if len(p) == 0 {
+		return 0, nil
+	}
+	origLen := len(p)
+	if t.pending {
+		if _, err := t.w.Write([]byte{'\n'}); err != nil {
+			return 0, err
+		}
+		t.pending = false
+	}
+	if p[len(p)-1] == '\n' {
+		t.pending = true
+		p = p[:len(p)-1]
+	}
+	if len(p) > 0 {
+		if _, err := t.w.Write(p); err != nil {
+			return 0, err
+		}
+	}
+	return origLen, nil
+}
+
+func writeCanonicalJSON(w io.Writer, v any) error {
+	tw := &trimTrailingNL{w: w}
+	enc := json.NewEncoder(tw)
+	enc.SetEscapeHTML(true)
+	return enc.Encode(v)
+}
+
 func (live *coreObservation) identify() {
-	structure := make(map[string]any, len(live.Proxies))
-	for name, item := range live.Proxies {
-		structure[name] = []any{item.Type, item.ID, item.Dialer}
-	}
-	suffix, err := json.Marshal([]any{structure, live.Rules})
-	if err != nil || len(suffix) == 0 {
-		suffix = []byte(",{},[]]")
-	} else {
-		suffix[0] = ','
-	}
-	digest := func(general object) string {
-		encoded, _ := json.Marshal(general)
-		hash := sha256.New()
-		hash.Write([]byte{'['})
-		hash.Write(encoded)
-		hash.Write(suffix)
-		return hex.EncodeToString(hash.Sum(nil))
-	}
 	general := maps.Clone(live.General)
 	normalized := false
 	if len(live.Tun) > 0 && general["tun"] == true {
@@ -312,11 +330,59 @@ func (live *coreObservation) identify() {
 			normalized = true
 		}
 	}
-	canonical := digest(general)
+
+	canonHash := sha256.New()
+	rawHash := sha256.New()
+	canonEncoded, _ := json.Marshal(general)
+	_, _ = canonHash.Write([]byte{'['})
+	_, _ = canonHash.Write(canonEncoded)
+	_, _ = canonHash.Write([]byte{','})
+
+	var multi io.Writer = canonHash
+	if normalized {
+		rawEncoded, _ := json.Marshal(live.General)
+		_, _ = rawHash.Write([]byte{'['})
+		_, _ = rawHash.Write(rawEncoded)
+		_, _ = rawHash.Write([]byte{','})
+		multi = io.MultiWriter(canonHash, rawHash)
+	}
+
+	// Stream sorted structure map and rules directly into SHA-256 to avoid multi-MB json.Marshal allocations.
+	keys := make([]string, 0, len(live.Proxies))
+	for name := range live.Proxies {
+		keys = append(keys, name)
+	}
+	slices.Sort(keys)
+	_, _ = multi.Write([]byte{'{'})
+	for i, name := range keys {
+		if i > 0 {
+			_, _ = multi.Write([]byte{','})
+		}
+		_ = writeCanonicalJSON(multi, name)
+		_, _ = multi.Write([]byte{':'})
+		item := live.Proxies[name]
+		_ = writeCanonicalJSON(multi, [3]string{item.Type, item.ID, item.Dialer})
+	}
+	_, _ = multi.Write([]byte{'}', ','})
+	if live.Rules == nil {
+		_, _ = multi.Write([]byte("null"))
+	} else {
+		_, _ = multi.Write([]byte{'['})
+		for i := range live.Rules {
+			if i > 0 {
+				_, _ = multi.Write([]byte{','})
+			}
+			_ = writeCanonicalJSON(multi, live.Rules[i])
+		}
+		_, _ = multi.Write([]byte{']'})
+	}
+	_, _ = multi.Write([]byte{']'})
+
+	canonical := hex.EncodeToString(canonHash.Sum(nil))
 	live.configProof = "v2:" + canonical
 	live.runtimeProof = canonical
 	if normalized {
-		live.runtimeProof = digest(live.General)
+		live.runtimeProof = hex.EncodeToString(rawHash.Sum(nil))
 	}
 	if len(live.Tun) > 0 {
 		live.runtimeProof = contentDigest(live.runtimeProof, live.Tun)
@@ -550,8 +616,12 @@ func compareConfig(cfg object, live coreObservation, requireRuntimeValues bool) 
 			return problem.NewLocalizedError("READBACK_GROUP_MISMATCH", "", "内核回读的策略组不一致", "Core readback proxy group mismatch.")
 		}
 		if text(group["filter"]) == "" && text(group["exclude-filter"]) == "" {
+			observedMembers := make(map[string]struct{}, len(observed.All))
+			for _, m := range observed.All {
+				observedMembers[m] = struct{}{}
+			}
 			for _, member := range array(group["proxies"]) {
-				if !slices.Contains(observed.All, text(member)) {
+				if _, found := observedMembers[text(member)]; !found {
 					return problem.NewLocalizedError("READBACK_GROUP_MEMBER_MISMATCH", "", "内核回读的策略组成员不一致", "Core readback proxy group member mismatch.")
 				}
 			}

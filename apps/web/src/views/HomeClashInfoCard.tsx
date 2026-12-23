@@ -28,7 +28,7 @@ import {
   summarizeListeners,
   summarizeProxies,
 } from "./overview/home-info-helpers";
-import { available } from "./settings/catalog";
+import { clashCoreAvailable } from "./settings/availability";
 import { detectCoreTrack } from "./settings/core-upgrade-helpers";
 
 const ClashCoreDialog = lazy(() => import("./settings/ClashCoreDialog"));
@@ -48,18 +48,18 @@ export function HomeClashInfoCard() {
   const compatible = supportsRuntimeConfig(backend);
   const editable = supportsRuntimeSettings(backend) && canOp;
   const maintenance = prefs.data?.maintenance !== false;
-  const canManageCore = canOp && available("clashCore", backend, maintenance);
+  const canManageCore = canOp && clashCoreAvailable(backend, maintenance);
 
   const config = useCore<Record<string, unknown>>("config", false, compatible);
   const proxies = useCore<{ proxies: Record<string, ProxyNode> }>("proxies");
   const version = useCore<{ version?: string }>("version");
-  const rules = useCore<{ rules: unknown[] }>("rules");
+  const rulesSummary = useCore<{ rulesCount: number }>("rulesSummary");
 
   const [dialog, setDialog] = useState<"core" | "listeners" | null>(null);
   const [busyOp, setBusyOp] = useState<MaintenanceOp | null>(null);
 
-  const loading = version.isLoading || rules.isLoading || (compatible && config.isLoading);
-  const loadError = version.error ?? rules.error ?? (compatible ? config.error : null);
+  const loading = version.isLoading || rulesSummary.isLoading || (compatible && config.isLoading);
+  const loadError = version.error ?? rulesSummary.error ?? (compatible ? config.error : null);
 
   async function runMaintenance(op: MaintenanceOp) {
     if (busyOp) return;
@@ -93,7 +93,7 @@ export function HomeClashInfoCard() {
   const detected = detectCoreTrack(version.data?.version, backend.kind);
   const portSummary = compatible ? summarizeListeners(config.data) : "—";
   const { groups, nodes } = summarizeProxies(proxies.data?.proxies);
-  const rulesCount = rules.data?.rules?.length;
+  const rulesCount = rulesSummary.data?.rulesCount;
 
   const allowLan = config.data?.["allow-lan"];
   const ipv6 = config.data?.ipv6;

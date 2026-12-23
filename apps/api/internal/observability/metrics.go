@@ -22,12 +22,45 @@ type StreamCounterSource interface {
 
 type Registry struct {
 	mu              sync.Mutex
+	httpFast        [8][600]atomic.Uint64
 	httpRequests    map[string]*atomic.Uint64
 	publishResults  map[string]*atomic.Uint64
 	refreshResults  map[string]*atomic.Uint64
 	latencyBuckets  [11]atomic.Uint64
 	latencyCount    atomic.Uint64
 	latencySumNanos atomic.Uint64
+}
+
+var methodNames = [8]string{
+	http.MethodGet,
+	http.MethodHead,
+	http.MethodPost,
+	http.MethodPut,
+	http.MethodPatch,
+	http.MethodDelete,
+	http.MethodOptions,
+	"OTHER",
+}
+
+func methodIndex(method string) int {
+	switch method {
+	case http.MethodGet:
+		return 0
+	case http.MethodHead:
+		return 1
+	case http.MethodPost:
+		return 2
+	case http.MethodPut:
+		return 3
+	case http.MethodPatch:
+		return 4
+	case http.MethodDelete:
+		return 5
+	case http.MethodOptions:
+		return 6
+	default:
+		return 7
+	}
 }
 
 func NewRegistry() *Registry {
@@ -62,10 +95,16 @@ func (r *Registry) ObserveHTTP(method string, status int, seconds float64) {
 	if r == nil {
 		return
 	}
-	key := normalizeMethod(method) + "|" + strconv.Itoa(status)
-	r.counter(r.httpRequests, key).Add(1)
+	if status >= 100 && status < 600 {
+		r.httpFast[methodIndex(method)][status].Add(1)
+	} else {
+		key := normalizeMethod(method) + "|" + strconv.Itoa(status)
+		r.counter(r.httpRequests, key).Add(1)
+	}
 	r.latencyCount.Add(1)
-	r.latencySumNanos.Add(uint64(seconds * 1e9))
+	if seconds > 0 {
+		r.latencySumNanos.Add(uint64(seconds * 1e9))
+	}
 	for idx, bound := range latencyBuckets {
 		if seconds <= bound {
 			r.latencyBuckets[idx].Add(1)
@@ -104,6 +143,13 @@ func (r *Registry) WritePrometheus(w io.Writer, streams StreamCounterSource, dbB
 	line("# HELP hoprism_http_requests_total Total HTTP requests handled by Hoprism.")
 	line("# TYPE hoprism_http_requests_total counter")
 	httpCounts := r.snapshotCounters(r.httpRequests)
+	for mIdx, mName := range methodNames {
+		for code := 100; code < 600; code++ {
+			if n := r.httpFast[mIdx][code].Load(); n > 0 {
+				httpCounts[mName+"|"+strconv.Itoa(code)] += n
+			}
+		}
+	}
 	for _, k := range sortedKeys(httpCounts) {
 		method, status, _ := strings.Cut(k, "|")
 		linef("hoprism_http_requests_total{method=%q,status=%q} %d\n", method, status, httpCounts[k])

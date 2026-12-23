@@ -1,6 +1,6 @@
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { ArrowUp } from "lucide-react";
-import { lazy, useDeferredValue, useMemo, useRef, useState } from "react";
+import { lazy, useCallback, useDeferredValue, useMemo, useRef, useState } from "react";
 import { useConfirmation } from "@/components/Confirmation";
 import { BasePage } from "@/components/layout/BasePage";
 import { PageLoader } from "@/components/PageLoader";
@@ -66,7 +66,6 @@ export default function Rules() {
   const isDisabled = (rule: Rule) => disabledState(rule, backend.kind);
   const ruleProviders = providers.data?.providers ?? {};
   const active = useStateInfo();
-  const sources = useRuleSource(!!active.data?.profile);
   const [editing, setEditing] = useState<{
     change: NonNullable<ReturnType<typeof sourceEntry>>;
     removing: boolean;
@@ -74,18 +73,30 @@ export default function Rules() {
 
   const deferredFilter = useDeferredValue(filter);
   const mode = rulePresentation(prefs, selecting);
-  const match = useSearchMatcher(deferredFilter, flags);
   const extended = mode !== "list";
+  const sources = useRuleSource(!extended && !!active.data?.profile);
+  const match = useSearchMatcher(deferredFilter, flags);
+  const plainFilter =
+    !flags.regex && !flags.matchCase && !flags.wholeWord ? deferredFilter.toLowerCase() : null;
   const filtered = useMemo(
     () =>
       deferredFilter
-        ? rows.filter((rule) =>
-            match.test(
-              extended ? [rule.type, rule.payload, rule.proxy].join(" ") : (rule.payload ?? ""),
-            ),
-          )
+        ? plainFilter !== null
+          ? rows.filter((rule) =>
+              extended
+                ? (
+                    rule.searchLower ??
+                    `${rule.type} ${rule.payload ?? ""} ${rule.proxy}`.toLowerCase()
+                  ).includes(plainFilter)
+                : (rule.payloadLower ?? (rule.payload ?? "").toLowerCase()).includes(plainFilter),
+            )
+          : rows.filter((rule) =>
+              match.test(
+                extended ? [rule.type, rule.payload, rule.proxy].join(" ") : (rule.payload ?? ""),
+              ),
+            )
         : rows,
-    [deferredFilter, rows, match, extended],
+    [deferredFilter, plainFilter, rows, match, extended],
   );
   const editable = useMemo(
     () => filtered.filter((rule) => disabledState(rule, backend.kind) !== undefined),
@@ -148,14 +159,30 @@ export default function Rules() {
     });
   }
 
-  function select(rule: IndexedRule) {
+  const changeRef = useRef(change);
+  changeRef.current = change;
+  const onChangeRule = useCallback((targetRule: IndexedRule, nextDisabled: boolean) => {
+    void changeRef.current([targetRule], nextDisabled);
+  }, []);
+  const onEditSource = useCallback(
+    (entry: NonNullable<ReturnType<typeof sourceEntry>>, removing: boolean) => {
+      setEditing({ change: entry, removing });
+    },
+    [],
+  );
+  const providerRefreshRef = useRef(providerRefresh);
+  providerRefreshRef.current = providerRefresh;
+  const onRefreshProvider = useCallback((name?: string) => {
+    if (name) void providerRefreshRef.current.update([name]);
+  }, []);
+  const select = useCallback((rule: IndexedRule) => {
     setSelection((previous) => {
       const next = new Map(previous);
       const key = identity(rule);
       if (!next.delete(key)) next.set(key, rule);
       return next;
     });
-  }
+  }, []);
 
   function scrollToTop() {
     scroll.current?.scrollTo({ top: 0, behavior: "instant" });
@@ -244,13 +271,9 @@ export default function Rules() {
                   measureElement={virtual.measureElement}
                   mode={mode}
                   notice={notice}
-                  onChangeRule={(targetRule, nextDisabled) =>
-                    void change([targetRule], nextDisabled)
-                  }
-                  onEditSource={(entry, removing) => setEditing({ change: entry, removing })}
-                  onRefreshProvider={(name) => {
-                    if (name) void providerRefresh.update([name]);
-                  }}
+                  onChangeRule={onChangeRule}
+                  onEditSource={onEditSource}
+                  onRefreshProvider={onRefreshProvider}
                   refreshingProvider={Boolean(
                     provider && rule.payload && providerRefresh.busy.has(rule.payload),
                   )}

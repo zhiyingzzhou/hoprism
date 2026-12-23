@@ -90,6 +90,10 @@ function Button({
     asChild?: boolean;
   }) {
   const Comp = asChild ? Slot.Root : "button";
+  const resolvedClassName =
+    variant === "plain"
+      ? [controlFocus({ focus }), className].filter(Boolean).join(" ")
+      : cn(controlFocus({ focus }), buttonVariants({ variant, tone, size }), className);
 
   return (
     <Comp
@@ -97,11 +101,7 @@ function Button({
       data-variant={variant}
       data-tone={tone !== "default" ? tone : undefined}
       data-size={size}
-      className={cn(
-        controlFocus({ focus }),
-        variant !== "plain" && buttonVariants({ variant, tone, size }),
-        className,
-      )}
+      className={resolvedClassName}
       {...props}
     />
   );

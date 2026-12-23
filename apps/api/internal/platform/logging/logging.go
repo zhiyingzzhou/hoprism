@@ -14,6 +14,7 @@ import (
 	"os"
 	"regexp"
 	"runtime/debug"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -30,9 +31,12 @@ var (
 	urlCredPattern   = regexp.MustCompile(`(?i)((?:https?|wss?)://)([^/\s@]+)@`)
 	queryCredPattern = regexp.MustCompile(`(?i)([?&](?:token|access_token|api_key|secret|key|password)=)[^&#\s]+`)
 	appLogger        atomic.Pointer[slog.Logger]
+	requestIDPrefix  [8]byte
+	requestIDSeq     atomic.Uint64
 )
 
 func init() {
+	_, _ = rand.Read(requestIDPrefix[:])
 	appLogger.Store(New(os.Stderr, os.Getenv("HOPRISM_LOG_LEVEL"), os.Getenv("HOPRISM_LOG_FORMAT")))
 }
 
@@ -74,11 +78,18 @@ func SetLogger(l *slog.Logger) func() {
 }
 
 func newRequestID() string {
-	var raw [12]byte
-	if _, err := rand.Read(raw[:]); err != nil {
-		return fmt.Sprintf("req-%d", time.Now().UnixNano())
+	var buf [24]byte
+	hex.Encode(buf[:16], requestIDPrefix[:])
+	var seqBuf [16]byte
+	s := strconv.AppendUint(seqBuf[:0], requestIDSeq.Add(1), 16)
+	for i := 0; i < 8-len(s); i++ {
+		buf[16+i] = '0'
 	}
-	return hex.EncodeToString(raw[:])
+	copy(buf[16+max(0, 8-len(s)):], s)
+	if len(s) > 8 {
+		return string(buf[:16]) + string(s)
+	}
+	return string(buf[:24])
 }
 
 // RequestID extracts the X-Request-Id attached by TelemetryMiddleware, if present.

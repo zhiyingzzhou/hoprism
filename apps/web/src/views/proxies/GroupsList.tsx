@@ -33,12 +33,20 @@ function GroupLayout({
   const [available, setAvailable] = useState(0);
   useEffect(() => {
     if (!scroller) return;
+    const perLane = split && !compact ? 2 : 1;
+    let lastCols = -1;
     const observer = new ResizeObserver(([entry]) => {
-      if (entry) setAvailable(entry.contentRect.width);
+      if (!entry) return;
+      const nextWidth = entry.contentRect.width;
+      const nextCols = columnsFor(nextWidth / perLane, settings.proxy_layout_column);
+      if (nextCols !== lastCols) {
+        lastCols = nextCols;
+        setAvailable(nextWidth);
+      }
     });
     observer.observe(scroller);
     return () => observer.disconnect();
-  }, [scroller]);
+  }, [scroller, split, compact, settings.proxy_layout_column]);
   const defaultSort =
     settings.proxySort === "name" || settings.proxySort === "delay"
       ? settings.proxySort

@@ -58,6 +58,7 @@ type resolveJob struct {
 // atomically replaceable at runtime) and a bounded, non-blocking async host DNS cache.
 type Enricher struct {
 	db            atomic.Pointer[DB]
+	dbGen         atomic.Uint64
 	lazyDefault   bool
 	httpClient    *http.Client
 	lookupIPs     func(ctx context.Context, host string) ([]netip.Addr, error)
@@ -152,6 +153,14 @@ func (e *Enricher) DB() *DB {
 	return e.db.Load()
 }
 
+// DBGeneration returns a monotonic counter incremented whenever the active GeoIP database changes.
+func (e *Enricher) DBGeneration() uint64 {
+	if e == nil {
+		return 0
+	}
+	return e.dbGen.Load()
+}
+
 // ReplaceDB atomically swaps the active offline GeoIP database and invalidates cached lookups.
 func (e *Enricher) ReplaceDB(db *DB) {
 	if e == nil || db == nil {
@@ -159,6 +168,7 @@ func (e *Enricher) ReplaceDB(db *DB) {
 	}
 	e.mu.Lock()
 	e.db.Store(db)
+	e.dbGen.Add(1)
 	clear(e.cache)
 	e.localCC = ""
 	e.localExpiresAt = time.Time{}
@@ -648,15 +658,29 @@ func (e *Enricher) enrichConnectionsFallback(ep LookupEndpoint, raw []byte) []by
 	return out
 }
 
+// EnrichSingleConnection enriches one connection JSON object and reports whether any
+// asynchronous host DNS or local WAN IP lookup is still pending settlement.
+func (e *Enricher) EnrichSingleConnection(ep LookupEndpoint, item []byte) ([]byte, bool) {
+	if e == nil || len(item) == 0 || e.DB() == nil {
+		return item, false
+	}
+	var localState localOriginLookup
+	var scratch bytes.Buffer
+	updated, _, pending := e.enrichOneTracked(ep, item, &localState, &scratch)
+	return updated, pending
+}
+
 type localOriginLookup struct {
 	resolved bool
 	cc       string
+	pending  bool
 }
 
 func (l *localOriginLookup) get(e *Enricher) string {
 	if !l.resolved {
 		cc, needRefresh := e.lookupLocalOriginCached()
 		if needRefresh {
+			l.pending = true
 			e.enqueueLocalOrigin()
 		}
 		l.cc = cc
@@ -691,25 +715,30 @@ func isDirectOrRejectChain(name string) bool {
 }
 
 func (e *Enricher) enrichOne(ep LookupEndpoint, item []byte, localState *localOriginLookup, scratch *bytes.Buffer) ([]byte, bool) {
+	updated, changed, _ := e.enrichOneTracked(ep, item, localState, scratch)
+	return updated, changed
+}
+
+func (e *Enricher) enrichOneTracked(ep LookupEndpoint, item []byte, localState *localOriginLookup, scratch *bytes.Buffer) ([]byte, bool, bool) {
 	var metaRaw []byte
 	var chains []string
 
 	mStart, mEnd, mFound, mEsc := findTopLevelField(item, "metadata")
 	cStart, cEnd, cFound, cEsc := findTopLevelField(item, "chains")
 	if !mFound && !mEsc {
-		return item, false
+		return item, false, false
 	}
 	if mEsc || cEsc {
 		var env connEnvelope
 		if json.Unmarshal(item, &env) != nil || len(env.Metadata) == 0 || string(env.Metadata) == "null" {
-			return item, false
+			return item, false, false
 		}
 		metaRaw = env.Metadata
 		chains = env.Chains
 	} else {
 		metaRaw = bytes.TrimSpace(item[mStart:mEnd])
 		if len(metaRaw) == 0 || bytes.Equal(metaRaw, []byte("null")) {
-			return item, false
+			return item, false, false
 		}
 		if cFound {
 			cRaw := bytes.TrimSpace(item[cStart:cEnd])
@@ -721,12 +750,15 @@ func (e *Enricher) enrichOne(ep LookupEndpoint, item []byte, localState *localOr
 
 	var peek connMetaPeek
 	if json.Unmarshal(metaRaw, &peek) != nil {
-		return item, false
+		return item, false, false
 	}
 
 	var dstCC string
+	var pending bool
 	if !hasValidGeo(peek.DestinationGeoIP) && !hasValidGeo(peek.GeoIP) {
-		dstCC = e.resolveDestination(ep, &peek, chains)
+		var dstPending bool
+		dstCC, dstPending = e.resolveDestinationTracked(ep, &peek, chains)
+		pending = pending || dstPending
 	}
 
 	db := e.DB()
@@ -737,6 +769,9 @@ func (e *Enricher) enrichOne(ep LookupEndpoint, item []byte, localState *localOr
 				srcCC = cc
 			} else if IsLANSource(addr) {
 				srcCC = localState.get(e)
+				if localState.pending && srcCC == "" {
+					pending = true
+				}
 			}
 		}
 	}
@@ -749,15 +784,16 @@ func (e *Enricher) enrichOne(ep LookupEndpoint, item []byte, localState *localOr
 	}
 
 	if dstCC == "" && srcCC == "" && relayCC == "" {
-		return item, false
+		return item, false, pending
 	}
 
 	if !mEsc {
 		if newConn, ok := patchConnGeoFast(item, mStart, mEnd, metaRaw, dstCC, srcCC, relayCC, scratch); ok {
-			return newConn, true
+			return newConn, true, pending
 		}
 	}
-	return enrichOneFallback(item, metaRaw, dstCC, srcCC, relayCC)
+	updated, changed := enrichOneFallback(item, metaRaw, dstCC, srcCC, relayCC)
+	return updated, changed, pending
 }
 
 func enrichOneFallback(item, metaRaw []byte, dstCC, srcCC, relayCC string) ([]byte, bool) {
@@ -1083,12 +1119,12 @@ func patchMetaIntoScratch(metaRaw []byte, dstCC, srcCC, relayCC string, scratch 
 	return true
 }
 
-func (e *Enricher) resolveDestination(ep LookupEndpoint, peek *connMetaPeek, chains []string) string {
+func (e *Enricher) resolveDestinationTracked(ep LookupEndpoint, peek *connMetaPeek, chains []string) (string, bool) {
 	db := e.DB()
 	if peek.DestinationIP != "" {
 		if addr, err := netip.ParseAddr(strings.TrimSpace(peek.DestinationIP)); err == nil {
 			if cc := db.Lookup(addr); cc != "" {
-				return cc
+				return cc, false
 			}
 		}
 	}
@@ -1096,17 +1132,18 @@ func (e *Enricher) resolveDestination(ep LookupEndpoint, peek *connMetaPeek, cha
 	if direct && peek.RemoteDestination != "" {
 		if addr, err := netip.ParseAddr(strings.TrimSpace(peek.RemoteDestination)); err == nil {
 			if cc := db.Lookup(addr); cc != "" {
-				return cc
+				return cc, false
 			}
 		}
 	}
 	if host, ok := normalizePublicHost(peek.Host); ok {
 		if cc, hit := e.lookupHostCached(host, direct); hit {
-			return cc
+			return cc, false
 		}
 		e.enqueueHost(ep, host, direct)
+		return "", true
 	}
-	return ""
+	return "", false
 }
 
 func hasValidGeo(raw json.RawMessage) bool {

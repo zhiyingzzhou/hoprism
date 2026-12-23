@@ -182,6 +182,9 @@ func (s *Server) connection(id string, input storedBackend) coreclient.Endpoint 
 }
 
 func (s *Server) endpoint(id string) (coreclient.Endpoint, error) {
+	if ws, err := s.currentWorkspace(); err == nil {
+		return ws.expectedEndpoint(id, nil)
+	}
 	var raw string
 	var input storedBackend
 	if err := s.reader().QueryRow(`SELECT input FROM backends WHERE id=?`, id).Scan(&raw); err != nil {
@@ -194,6 +197,9 @@ func (s *Server) endpoint(id string) (coreclient.Endpoint, error) {
 }
 
 func (s *Server) expectedEndpoint(id string, version *string) (coreclient.Endpoint, error) {
+	if ws, err := s.currentWorkspace(); err == nil {
+		return ws.expectedEndpoint(id, version)
+	}
 	target, err := s.endpoint(id)
 	if version != nil && (errors.Is(err, sql.ErrNoRows) || (err == nil && target.SourceVersion != *version)) {
 		return coreclient.Endpoint{}, problem.ErrSourceChanged
@@ -206,6 +212,11 @@ func libraryProtectedSQL(id string) string {
 }
 
 func (s *Server) libraryExists(id string) bool {
+	if ws, err := s.currentWorkspace(); err == nil {
+		if prot, ok := ws.protected[id]; ok {
+			return prot
+		}
+	}
 	var exists bool
 	err := s.reader().QueryRow(`SELECT `+libraryProtectedSQL("?1"), id).Scan(&exists)
 	return err != nil || exists
@@ -213,6 +224,28 @@ func (s *Server) libraryExists(id string) bool {
 
 func (s *Server) ListBackends(w http.ResponseWriter, r *http.Request) {
 	principal := requestPrincipal(r.Context())
+	if ws, err := s.currentWorkspace(); err == nil {
+		out := make([]contract.Backend, 0, len(ws.backendsOrder))
+		for _, id := range ws.backendsOrder {
+			rec := ws.backends[id]
+			if rec == nil || rec.corruptErr {
+				problem.WriteCoded(w, r, http.StatusInternalServerError, "BACKEND_RECORD_CORRUPT", "实例记录无法读取", "Failed to decode backend record.")
+				return
+			}
+			if principal != nil && !principal.CanReadBackend(id) {
+				continue
+			}
+			if rec.decodeErr != nil {
+				problem.WriteLocalizedError(w, r, http.StatusInternalServerError, "无法解密实例凭据", "Failed to decrypt backend credentials.", rec.decodeErr)
+				return
+			}
+			backend := rec.ep.Backend
+			backend.Removable = !ws.protected[id] && principal.IsAdmin()
+			out = append(out, backend)
+		}
+		problem.WriteJSON(w, http.StatusOK, out)
+		return
+	}
 	out := []contract.Backend{}
 	rows, err := s.reader().Query(`SELECT id,input, (` + libraryProtectedSQL("backends.id") + `) FROM backends ORDER BY (id='primary') DESC,rowid`)
 	if err != nil {

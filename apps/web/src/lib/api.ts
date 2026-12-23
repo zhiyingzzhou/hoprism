@@ -2,18 +2,36 @@ import { api, type components } from "@hoprism/contract";
 import { QueryClient, replaceEqualDeep } from "@tanstack/react-query";
 import { tr } from "../i18n/messages.ts";
 
-function hasOwnProtoKey(value: unknown, seen = new Set<unknown>()): boolean {
-  if (!value || typeof value !== "object" || seen.has(value)) return false;
-  seen.add(value);
+function hasOwnProtoKey(value: unknown, seen?: Set<unknown>): boolean {
+  if (!value || typeof value !== "object") return false;
+  if (seen) {
+    if (seen.has(value)) return false;
+    seen.add(value);
+  }
   if (Array.isArray(value)) {
-    return value.some((item) => hasOwnProtoKey(item, seen));
+    for (let i = 0; i < value.length; i++) {
+      const item = value[i];
+      if (item && typeof item === "object" && hasOwnProtoKey(item, seen)) return true;
+    }
+    return false;
   }
   if (Object.hasOwn(value, "__proto__")) return true;
-  return Object.values(value).some((item) => hasOwnProtoKey(item, seen));
+  const record = value as Record<string, unknown>;
+  for (const key in record) {
+    if (!Object.hasOwn(record, key)) continue;
+    const item = record[key];
+    if (item && typeof item === "object" && hasOwnProtoKey(item, seen)) return true;
+  }
+  return false;
 }
 
 export function preserveProtoStructuralSharing<T>(previous: T | undefined, next: T): T {
-  return hasOwnProtoKey(next) ? next : replaceEqualDeep(previous, next);
+  // Fast non-allocating check on JSON trees (no cycles); fall back safely if needed.
+  try {
+    return hasOwnProtoKey(next) ? next : replaceEqualDeep(previous, next);
+  } catch {
+    return hasOwnProtoKey(next, new Set()) ? next : replaceEqualDeep(previous, next);
+  }
 }
 
 export { api };

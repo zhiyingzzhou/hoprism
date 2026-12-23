@@ -79,7 +79,7 @@ func mergeProfileYAML(config object, content string) error {
 	return nil
 }
 
-func enhanceProfile(ctx context.Context, scriptSlots chan struct{}, config object, name string, trace *[]contract.ScriptEntry, levels ...contract.Enhancements) (object, error) {
+func enhanceProfilePooled(ctx context.Context, pool *jsbox.Pool, scriptSlots chan struct{}, config object, name string, trace *[]contract.ScriptEntry, levels ...contract.Enhancements) (object, error) {
 	for index, level := range levels {
 		if err := mergeProfileYAML(config, level.Merge); err != nil {
 			return nil, err
@@ -90,7 +90,7 @@ func enhanceProfile(ctx context.Context, scriptSlots chan struct{}, config objec
 			if index == 0 {
 				output = trace
 			}
-			config, err = runProfileScript(ctx, scriptSlots, config, name, level.Script, output)
+			config, err = runProfileScriptPooled(ctx, pool, scriptSlots, config, name, level.Script, output)
 			if err != nil {
 				return nil, err
 			}
@@ -99,12 +99,43 @@ func enhanceProfile(ctx context.Context, scriptSlots chan struct{}, config objec
 	return config, nil
 }
 
+var lazyScriptSections = [...]string{"proxies", "proxy-groups", "rules", "rule-providers", "proxy-providers"}
+
 func runProfileScript(ctx context.Context, scriptSlots chan struct{}, config object, name, script string, trace *[]contract.ScriptEntry) (object, error) {
+	return runProfileScriptPooled(ctx, nil, scriptSlots, config, name, script, trace)
+}
+
+func runProfileScriptPooled(ctx context.Context, pool *jsbox.Pool, scriptSlots chan struct{}, config object, name, script string, trace *[]contract.ScriptEntry) (object, error) {
 	if len(script) > 128<<10 {
 		return nil, problem.NewLocalizedError("SCRIPT_TOO_LARGE", "script", "脚本超过 128 KiB", "Script exceeds the 128 KiB size limit.")
 	}
+	heavy := make(map[string]any, len(lazyScriptSections))
+	light := make(object, len(config))
+	heavyKeys := make([]string, 0, len(lazyScriptSections))
+	for k, v := range config {
+		isHeavy := false
+		for _, lk := range lazyScriptSections {
+			if k == lk {
+				isHeavy = true
+				break
+			}
+		}
+		if isHeavy {
+			heavy[k] = v
+			heavyKeys = append(heavyKeys, k)
+		} else {
+			light[k] = v
+		}
+	}
+	baseJSON, err := json.Marshal(light)
+	if err != nil {
+		return nil, problem.NewLocalizedError("SCRIPT_INPUT_INVALID", "script", "配置无法序列化", "The configuration could not be serialized.")
+	}
+	heavyKeysJSON, _ := json.Marshal(heavyKeys)
+
 	var raw string
-	err := jsbox.Run(ctx, jsbox.Options{
+	errScriptDiscard := errors.New("discard pooled runtime")
+	err = jsbox.RunPooled(ctx, pool, jsbox.Options{
 		Slots:            scriptSlots,
 		StartupTimeout:   30 * time.Second,
 		ExecutionTimeout: 4 * time.Second,
@@ -114,42 +145,180 @@ func runProfileScript(ctx context.Context, scriptSlots chan struct{}, config obj
 		TimeoutError:     errScriptExecutionTimeout,
 		PanicError:       problem.NewLocalizedError("SCRIPT_FAILED", "script", "脚本未完成执行", "Script execution did not complete."),
 	}, func(rt *qjs.Runtime) error {
-		document, err := json.Marshal(config)
-		if err != nil {
+		qctx := rt.Context()
+		global := qctx.Global()
+
+		// Install per-call lazy section loader so untouched heavy arrays/maps never cross the WASM boundary.
+		var loadErr error
+		qctx.SetFunc("__hoprismLoad", func(this *qjs.This) (*qjs.Value, error) {
+			args := this.Args()
+			if len(args) == 0 {
+				return this.Context().NewString("null"), nil
+			}
+			secKey := args[0].String()
+			secVal, ok := heavy[secKey]
+			if !ok {
+				return this.Context().NewString("null"), nil
+			}
+			encoded, mErr := json.Marshal(secVal)
+			if mErr != nil {
+				loadErr = mErr
+				return nil, mErr
+			}
+			return this.Context().NewString(string(encoded)), nil
+		})
+		defer func() {
+			if cleanupVal, cErr := rt.Eval("cleanup.js", qjs.Code("delete globalThis.__hoprismLoad;")); cErr == nil && cleanupVal != nil {
+				cleanupVal.Free()
+			}
+		}()
+
+		const harness = `globalThis.__hoprismRun = function(source, baseRaw, heavyKeysRaw, name) {
+  const beforeGlobals = Object.getOwnPropertyNames(globalThis).length;
+  const entries = [];
+  const stringify = JSON.stringify;
+  const append = Function.call.bind(Array.prototype.push);
+  const logger = Object.freeze(Object.fromEntries(['log','info','warn','error','debug','table'].map(level => [level, (...args) => {
+    if (entries.length < 100) append(entries, { level, message: args.map(item => typeof item === 'string' ? item : (stringify(item, null, 2) ?? String(item))).join(' ').slice(0, 1024) });
+  }])));
+  const base = JSON.parse(baseRaw);
+  const heavyKeys = JSON.parse(heavyKeysRaw);
+  const lazySet = new Set(heavyKeys);
+  const loaded = Object.create(null);
+  const deleted = new Set();
+  const touched = new Set();
+  const loadSection = globalThis.__hoprismLoad;
+  function materialize(k) {
+    if (Object.prototype.hasOwnProperty.call(loaded, k)) return loaded[k];
+    if (!lazySet.has(k) || deleted.has(k)) return undefined;
+    const val = JSON.parse(loadSection(k));
+    loaded[k] = val;
+    touched.add(k);
+    return val;
+  }
+  const proxy = new Proxy(base, {
+    get(target, prop, receiver) {
+      if (typeof prop === 'string' && lazySet.has(prop)) {
+        if (deleted.has(prop)) return undefined;
+        return materialize(prop);
+      }
+      return Reflect.get(target, prop, receiver);
+    },
+    set(target, prop, value, receiver) {
+      if (typeof prop === 'string' && lazySet.has(prop)) {
+        deleted.delete(prop);
+        loaded[prop] = value;
+        touched.add(prop);
+        return true;
+      }
+      return Reflect.set(target, prop, value, receiver);
+    },
+    has(target, prop) {
+      if (typeof prop === 'string' && lazySet.has(prop)) return !deleted.has(prop);
+      return Reflect.has(target, prop);
+    },
+    deleteProperty(target, prop) {
+      if (typeof prop === 'string' && lazySet.has(prop)) {
+        deleted.add(prop);
+        delete loaded[prop];
+        touched.add(prop);
+        return true;
+      }
+      return Reflect.deleteProperty(target, prop);
+    },
+    ownKeys(target) {
+      const keys = Reflect.ownKeys(target);
+      const seen = new Set(keys);
+      for (const k of heavyKeys) {
+        if (!deleted.has(k) && !seen.has(k)) keys.push(k);
+      }
+      return keys;
+    },
+    getOwnPropertyDescriptor(target, prop) {
+      if (typeof prop === 'string' && lazySet.has(prop)) {
+        if (deleted.has(prop)) return undefined;
+        return { value: materialize(prop), writable: true, enumerable: true, configurable: true };
+      }
+      return Reflect.getOwnPropertyDescriptor(target, prop);
+    }
+  });
+  const run = new Function('config', 'profileName', 'console', source);
+  const result = run(proxy, name, logger);
+  const afterGlobals = Object.getOwnPropertyNames(globalThis).length;
+  const polluted = afterGlobals !== beforeGlobals;
+  if (result === proxy) {
+    const out = Object.create(null);
+    for (const k of Reflect.ownKeys(base)) {
+      if (typeof k === 'string') out[k] = base[k];
+    }
+    const omitted = [];
+    for (const k of heavyKeys) {
+      if (deleted.has(k)) continue;
+      if (touched.has(k)) out[k] = loaded[k];
+      else omitted.push(k);
+    }
+    return stringify({ sameRoot: true, config: out, omitted, entries, polluted });
+  }
+  return stringify({ sameRoot: false, config: result, entries, polluted });
+};`
+		runFn := global.GetPropertyStr("__hoprismRun")
+		if !runFn.IsFunction() {
+			runFn.Free()
+			initVal, initErr := rt.Eval("harness.js", qjs.Code(harness))
+			if initErr != nil {
+				return problem.NewLocalizedError("SCRIPT_INIT_FAILED", "script", "无法初始化脚本运行时", "Unable to initialize the script runtime.")
+			}
+			initVal.Free()
+			runFn = global.GetPropertyStr("__hoprismRun")
+		}
+		defer runFn.Free()
+
+		srcArg := qctx.NewString(script + "\n;return main(config,profileName)")
+		baseArg := qctx.NewString(string(baseJSON))
+		keysArg := qctx.NewString(string(heavyKeysJSON))
+		nameArg := qctx.NewString(name)
+		defer srcArg.Free()
+		defer baseArg.Free()
+		defer keysArg.Free()
+		defer nameArg.Free()
+
+		value, evalErr := qctx.Invoke(runFn, global, srcArg, baseArg, keysArg, nameArg)
+		if loadErr != nil {
 			return problem.NewLocalizedError("SCRIPT_INPUT_INVALID", "script", "配置无法序列化", "The configuration could not be serialized.")
 		}
-		title, _ := json.Marshal(name)
-		encoded, _ := json.Marshal(string(document))
-		source, _ := json.Marshal(script + "\n;return main(config,profileName)")
-		// The script is a separate compilation unit with no lexical access to the capture buffer.
-		const harness = `((source,raw,name)=>{
- const entries=[];
- const stringify=JSON.stringify;
- const append=Function.call.bind(Array.prototype.push);
- const logger=Object.freeze(Object.fromEntries(['log','info','warn','error','debug','table'].map(level=>[level,(...args)=>{
- if(entries.length<100)append(entries,{level,message:args.map(item=>typeof item==='string'?item:(stringify(item,null,2)??String(item))).join(' ').slice(0,1024)});
- }])));
- const run=new Function('config','profileName','console',source);
- const config=run(JSON.parse(raw),name,logger);
- return stringify({config,entries});
- })`
-		value, evalErr := rt.Eval("enhancement.js", qjs.Code(harness+"("+string(source)+","+string(encoded)+","+string(title)+")"))
 		if evalErr != nil {
 			return problem.NewLocalizedError("SCRIPT_EVAL_FAILED", "script", "脚本执行失败：请检查 main(config, profileName) 及返回值", "Script evaluation failed; check main(config, profileName) and its return value.")
 		}
 		defer value.Free()
 		raw = value.String()
+		// Discard pooled runtime if the script touched globalThis properties.
+		if strings.HasSuffix(raw, `"polluted":true}`) {
+			return errScriptDiscard
+		}
 		return nil
 	})
+	if errors.Is(err, errScriptDiscard) {
+		err = nil
+	}
 	if err != nil {
 		return nil, err
 	}
 	var reply struct {
-		Config  configWithDNSPolicies
-		Entries []contract.ScriptEntry
+		SameRoot bool
+		Config   configWithDNSPolicies
+		Omitted  []string
+		Entries  []contract.ScriptEntry
+		Polluted bool
 	}
 	if len(raw) > maxInput || json.Unmarshal([]byte(raw), &reply) != nil || reply.Config == nil || len(reply.Entries) > 100 {
 		return nil, problem.NewLocalizedError("SCRIPT_INVALID_RETURN", "script", "脚本必须返回配置对象", "Script must return a configuration object.")
+	}
+	if reply.SameRoot {
+		for _, k := range reply.Omitted {
+			if orig, ok := heavy[k]; ok {
+				reply.Config[k] = orig
+			}
+		}
 	}
 	if trace != nil {
 		for i, entry := range reply.Entries {
@@ -231,7 +400,7 @@ func (s *Server) saveEnhancements(ctx context.Context, input contract.Enhancemen
 	}
 	input.UnifiedDelay = archive.Enhancements.UnifiedDelay
 	if len(archive.Profiles) == 0 {
-		if _, err := enhanceProfile(ctx, s.scriptSlots, object{}, "", nil, input); err != nil {
+		if _, err := enhanceProfilePooled(ctx, s.jsPool, s.scriptSlots, object{}, "", nil, input); err != nil {
 			return err
 		}
 	}

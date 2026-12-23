@@ -29,6 +29,8 @@ func TestCoreOperationContract(t *testing.T) {
 	}
 	declared := spec.Components.Schemas["CoreRequest"].Properties["op"].Enum
 	registered := slices.AppendSeq(slices.Collect(maps.Keys(routes)), maps.Keys(coreclient.Commands))
+	// Server-side synthetic operations handled directly in internal/server/controller.go.
+	registered = append(registered, "closeBatch", "rulesSummary")
 	slices.Sort(registered)
 	slices.Sort(declared)
 	registered = slices.Compact(registered)

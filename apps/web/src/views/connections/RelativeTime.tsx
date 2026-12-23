@@ -8,7 +8,7 @@ import { useDisplayClock } from "@/lib/useDisplayClock";
 
 dayjs.extend(relativeTime);
 
-export const RelativeTime = memo(function RelativeTime({ start }: { start: string }) {
+export const RelativeTime = memo(function RelativeTime({ start }: { start: string | number }) {
   const now = useDisplayClock();
   const { language } = useI18n();
   return (

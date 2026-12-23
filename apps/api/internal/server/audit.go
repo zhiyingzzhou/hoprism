@@ -10,7 +10,10 @@ import (
 	"hoprism/internal/platform/problem"
 )
 
-const maxAuditRows = 5000
+const (
+	maxAuditRows     = 5000
+	auditPruneEveryN = 128
+)
 
 type sqlExecer interface {
 	Exec(query string, args ...any) (sql.Result, error)
@@ -45,11 +48,11 @@ func (s *Server) recordAudit(r *http.Request, action, backendID, target, result,
 		logging.Logger().Error("failed to record audit log", "action", action, "error", logging.RedactError(err))
 		return
 	}
-	if lastID, idErr := res.LastInsertId(); idErr == nil && lastID > maxAuditRows {
+	if lastID, idErr := res.LastInsertId(); idErr == nil && lastID > maxAuditRows && lastID%auditPruneEveryN == 0 {
 		_, _ = s.db.Exec(`DELETE FROM audit_logs WHERE id <= ?`, lastID-maxAuditRows)
 	} else if idErr != nil {
 		_, _ = s.db.Exec(
-			`DELETE FROM audit_logs WHERE id <= (SELECT id FROM audit_logs ORDER BY id DESC LIMIT 1 OFFSET ?)`,
+			`DELETE FROM audit_logs WHERE id <= COALESCE((SELECT id FROM audit_logs ORDER BY id DESC LIMIT 1 OFFSET ?), 0)`,
 			maxAuditRows-1,
 		)
 	}
