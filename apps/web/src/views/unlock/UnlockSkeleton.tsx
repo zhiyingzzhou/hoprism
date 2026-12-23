@@ -7,7 +7,7 @@ import { UnlockPage } from "./UnlockPage";
 export function UnlockRouteSkeleton() {
   const list = useUnlockItems(false);
   return (
-    <UnlockPage loading>
+    <UnlockPage>
       <UnlockSkeleton count={list.data?.length} />
     </UnlockPage>
   );

@@ -172,7 +172,9 @@ export const coreEn: Record<keyof typeof coreZh, string> = {
     "You may redistribute and modify Hoprism under the GNU GPL version 3. Hoprism comes without any warranty.",
   "ui.pageLinks.thirdParty": "Third-party notices (Chinese)",
   "ui.pageLinks.issues": "Report Issue",
-  "ui.pageLinks.ariaLabel": "Page help",
+  "ui.pageLinks.project": "Hoprism on GitHub",
+  "ui.pageLinks.about": "About Hoprism",
+  "ui.pageLinks.copyright": "© 2026 Hoprism Contributors",
   "ui.pageLinks.goSettings": "Go to Settings",
 
   // Shared Panel Components

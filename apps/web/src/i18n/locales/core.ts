@@ -163,7 +163,9 @@ export const coreZh = {
     "你可以依据 GNU GPL 第 3 版修改和再分发 Hoprism。Hoprism 不提供任何担保。",
   "ui.pageLinks.thirdParty": "第三方许可与致谢",
   "ui.pageLinks.issues": "问题反馈",
-  "ui.pageLinks.ariaLabel": "页面帮助",
+  "ui.pageLinks.project": "项目主页（GitHub）",
+  "ui.pageLinks.about": "关于 Hoprism",
+  "ui.pageLinks.copyright": "© 2026 Hoprism 贡献者",
   "ui.pageLinks.goSettings": "前往设置",
 
   // Shared Panel Components

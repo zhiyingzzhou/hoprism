@@ -7,7 +7,6 @@ type Props = Omit<ComponentPropsWithoutRef<"section">, "title"> & {
   title: ReactNode;
   header?: ReactNode;
   links?: boolean | "own-settings";
-  loading?: boolean;
   subtitle?: ReactNode;
   full?: boolean;
 };
@@ -24,7 +23,6 @@ export function BasePage({
   title,
   header,
   links,
-  loading,
   subtitle,
   full,
   children,
@@ -38,10 +36,10 @@ export function BasePage({
         subtitle={subtitle}
         actions={
           links ? (
-            <div className="page-head-actions">
-              <PageLinks settings={links !== "own-settings"} loading={loading} />
+            <PageToolbar>
+              <PageLinks settings={links !== "own-settings"} />
               {header}
-            </div>
+            </PageToolbar>
           ) : (
             header
           )

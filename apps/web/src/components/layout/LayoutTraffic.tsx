@@ -27,24 +27,27 @@ export function LayoutTraffic({
   const { t } = useI18n();
   const [open, setOpen] = useState(() => readDeviceValue(panelKey) !== "true");
   const graphRef = useRef<TrafficRef>(null);
-  const traffic = useStream<Traffic | null, Traffic>(
-    backend,
-    "traffic",
-    null,
-    (_, frame) => frame,
-    open || compact,
-  );
+  const showDetails = open && !compact;
+  // The status dot still needs the shared traffic stream when the readings are hidden.
+  const {
+    state: sample,
+    status: trafficStatus,
+    setState: setSample,
+  } = useStream<Traffic | null, Traffic>(backend, "traffic", null, (_, frame) => frame);
   const memory = useStream<{ inuse: number } | null, { inuse: number } | null>(
     backend,
     "memory",
     null,
     (_, frame) => frame,
-    memoryAvailable && open && !compact,
+    memoryAvailable && showDetails,
   );
-  const live = traffic.status === "open" && traffic.state !== null;
+  useEffect(() => {
+    if (trafficStatus === "offline") setSample(null);
+  }, [trafficStatus, setSample]);
+  const live = trafficStatus === "open" ? sample : null;
   const readings: [string, string, LucideIcon, string, number | undefined, string][] = [
-    ["up", t("ui.traffic.uploadSpeed"), ArrowUp, traffic.status, traffic.state?.up, "/s"],
-    ["down", t("ui.traffic.downloadSpeed"), ArrowDown, traffic.status, traffic.state?.down, "/s"],
+    ["up", t("ui.traffic.uploadSpeed"), ArrowUp, trafficStatus, sample?.up, "/s"],
+    ["down", t("ui.traffic.downloadSpeed"), ArrowDown, trafficStatus, sample?.down, "/s"],
   ];
   if (memoryAvailable)
     readings.push([
@@ -56,16 +59,13 @@ export function LayoutTraffic({
       "",
     ]);
   useEffect(() => {
-    if (traffic.state) graphRef.current?.appendData(traffic.state);
-  }, [traffic.state]);
+    if (showDetails && graph && live) graphRef.current?.appendData(live);
+  }, [showDetails, graph, live]);
   if (compact) {
-    const [amount = "—", unit = ""] =
-      traffic.status === "open" && traffic.state !== null
-        ? parseTraffic(traffic.state.down)
-        : ["—", ""];
+    const [amount = "—", unit = ""] = live ? parseTraffic(live.down) : ["—", ""];
     const description = live
       ? t("ui.traffic.compactDownload", { amount, unit })
-      : traffic.status === "offline"
+      : trafficStatus === "offline"
         ? t("ui.traffic.disconnected")
         : t("ui.traffic.connecting");
     return (
@@ -127,7 +127,7 @@ export function LayoutTraffic({
           );
         })}
         {graph &&
-          (traffic.state === null && traffic.status !== "offline" ? (
+          (sample === null && trafficStatus !== "offline" ? (
             <LoadingSkeleton
               kind="chart"
               className="traffic-graph"

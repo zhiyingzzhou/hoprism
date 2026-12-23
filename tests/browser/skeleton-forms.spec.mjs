@@ -486,8 +486,10 @@ for (const [skin, theme] of cardThemes) {
     await expect(testAll).toBeInViewport({ ratio: 1 });
     await expectCardFits(page.locator(".unlock-page > header"), {
       title: "h1",
-      links: ".page-links",
-      testAll: ".page-head-actions > button",
+      feedback: 'a[href$="/issues"]',
+      project: 'a[aria-label*="GitHub"]',
+      settings: 'a[href="/settings"]',
+      testAll: "button",
     });
     if (!isMobile) await page.setViewportSize({ width: 1200, height: 900 });
     const netflix = cards.filter({

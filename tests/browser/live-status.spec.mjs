@@ -82,10 +82,12 @@ for (const [skin, theme] of [
 
     await expect(traffic).toContainText(/B\/s/);
     await expect(toggle).toHaveAttribute("aria-expanded", "true");
+    await expect(toggle.locator(".status-dot")).toBeVisible();
     states.expanded = await layout(traffic, boundary);
     await toggle.click();
     await expect(toggle).toHaveAttribute("aria-expanded", "false");
     await expect(graph).toHaveCount(0);
+    await expect(toggle.locator(".status-dot")).toBeVisible();
     states.closed = await layout(traffic, boundary);
     await captureClosedCard(page, info, skin, states.closed);
 

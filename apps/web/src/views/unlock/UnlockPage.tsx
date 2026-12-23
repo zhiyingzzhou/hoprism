@@ -8,12 +8,10 @@ export function UnlockPage({
   children,
   testAll,
   busy = false,
-  loading,
 }: {
   children: ReactNode;
   testAll?: () => void;
   busy?: boolean;
-  loading?: boolean;
 }) {
   const { t } = useI18n();
   return (
@@ -21,15 +19,8 @@ export function UnlockPage({
       className="unlock-page"
       title={t("unlock.title")}
       links
-      loading={loading}
       header={
-        <Button
-          type="button"
-          className="ml-1 h-9 px-4"
-          aria-busy={busy || undefined}
-          disabled={!testAll}
-          onClick={testAll}
-        >
+        <Button type="button" aria-busy={busy || undefined} disabled={!testAll} onClick={testAll}>
           <RefreshCw className={busy ? "motion-safe:animate-spin" : undefined} aria-hidden />
           {t("unlock.testAll")}
         </Button>

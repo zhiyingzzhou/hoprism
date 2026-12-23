@@ -175,7 +175,7 @@ export function RulesRouteSkeleton({ options }: { options?: unknown }) {
   const rules = qc.getQueryData<{ rules: Rule[] }>(sourceQueryKey("core", backend, "rules"));
   const providerAction = !providers || Object.keys(providers.providers).length > 0;
   return (
-    <BasePage full title={t("rules.title")} className="stream-page rules-page" links loading>
+    <BasePage full title={t("rules.title")} className="stream-page rules-page" links>
       <div className="rule-sheet card-surface">
         <RuleSearchTools mode={mode} loading>
           <span className="panel-filter min-w-0">

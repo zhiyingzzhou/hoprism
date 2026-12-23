@@ -402,8 +402,7 @@ export function HomeRouteSkeleton({
       subtitle={<span aria-hidden="true">{t("home.subtitle")}</span>}
       className="home-page"
       links="own-settings"
-      loading
-      header={<SkeletonBlock shape="circle" className="size-8" />}
+      header={<SkeletonBlock shape="circle" className="size-8 pointer-coarse:size-11" />}
     >
       <LoadingSkeleton kind="cards" className="home-grid" label={t("home.loading")}>
         {cards.map(([key, title, shape, actions]) => {

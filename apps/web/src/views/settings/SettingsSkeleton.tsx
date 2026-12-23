@@ -613,8 +613,7 @@ export function SettingsRouteSkeleton({
       title={t("settings.title")}
       className="settings-home-page"
       links="own-settings"
-      loading
-      header={<SkeletonBlock shape="circle" className="size-8" />}
+      header={<SkeletonBlock shape="circle" className="size-8 pointer-coarse:size-11" />}
     >
       <div className="settings-search-row" aria-hidden="true">
         <span

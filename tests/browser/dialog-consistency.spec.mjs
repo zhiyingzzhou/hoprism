@@ -45,6 +45,7 @@ test("workspace dialogs fit the viewport and keep actions accessible", async ({ 
     "操作审计日志",
     "离线 GeoIP 数据库",
     "版本与更新",
+    "关于 Hoprism",
   ]) {
     const dialog = await openDialog(main, title);
     await closeDialog(

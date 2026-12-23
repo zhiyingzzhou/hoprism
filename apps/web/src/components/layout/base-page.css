@@ -19,21 +19,6 @@
     backdrop-filter: blur(24px);
     user-select: none;
   }
-  .page-head-actions,
-  .page-links {
-    display: flex;
-    align-items: center;
-    min-width: 0;
-  }
-  .page-head-actions {
-    justify-content: end;
-    flex-wrap: wrap;
-    max-width: 100%;
-    gap: 4px;
-  }
-  .page-links {
-    gap: 4px;
-  }
   .page-toolbar {
     --page-toolbar-gap: 8px;
     display: flex;

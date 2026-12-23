@@ -33,6 +33,7 @@ import { resolveSkin, skinOptions } from "@/lib/skins";
 import { BackupSettingsSkeleton } from "./BackupSkeleton";
 import { ProfileDialog, type ProfileDialogRequest } from "./ProfileDialog";
 import { runtimeProfileDialog } from "./RuntimeProfile";
+import { AboutHoprism } from "./settings/AboutHoprism";
 import {
   available,
   catalog,
@@ -451,6 +452,7 @@ export default function SettingsHome({ open }: { open: (tab: Tab, section?: Sett
       ) : (
         <HomeSettingsGrid sections={visible}>{renderItem}</HomeSettingsGrid>
       )}
+      {!term.trim() && <AboutHoprism />}
       {dialog === "layout" && (
         <SectionLayoutFrame close={closeDialog}>
           <PageLoader fallback={<SectionLayoutSkeleton sections={layoutSections} />}>

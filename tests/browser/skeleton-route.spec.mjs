@@ -40,7 +40,6 @@ for (const [chunk, path, title, control] of routes) {
       await requested.promise;
       await expect(heading).toContainText(title);
       await expect(ready).toHaveCount(0);
-      await expect(page.getByRole("button", { name: "开源许可与第三方致谢" })).toHaveCount(0);
       const status = page.locator('main [aria-busy="true"]').first();
       await expect(status).toBeVisible();
       await expect(status.locator(".skeleton-block").first()).toHaveCSS("animation-name", "none");
