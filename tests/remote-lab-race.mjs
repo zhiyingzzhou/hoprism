@@ -1,17 +1,16 @@
 import assert from "node:assert/strict";
 import { expect } from "@playwright/test";
+import { openProfiles } from "./remote-lab/panel.mjs";
 
 export async function twoTabPublish(context, first, origin) {
   const tabs = [first, await context.newPage()];
   const opened = await Promise.all(
     tabs.map(async (tab) => {
-      await tab.goto(`${origin}/profile`);
-      await expect(tab.getByLabel("当前后端")).toHaveText("Lab A");
-      const work = tab.getByRole("button", { name: "工作订阅", exact: true });
+      const { work } = await openProfiles(tab, origin);
       const travel = tab.getByRole("button", { name: "旅行订阅", exact: true });
       await expect(work).toHaveAttribute("aria-pressed", "true");
       await expect(travel).toHaveAttribute("aria-pressed", "false");
-      return { work, travel };
+      return travel;
     }),
   );
   const backends = await (await context.request.get(`${origin}/api/backends`)).json();
@@ -43,7 +42,7 @@ export async function twoTabPublish(context, first, origin) {
       { timeout: 20_000 },
     ),
   );
-  const interactions = Promise.all(opened.map(({ travel }) => travel.click()));
+  const interactions = Promise.all(opened.map((travel) => travel.click()));
   const barrier = Promise.all(capture.map((entry) => entry.promise)).then(async (routes) => {
     const bodies = routes.map((route) => route.request().postDataJSON());
     try {

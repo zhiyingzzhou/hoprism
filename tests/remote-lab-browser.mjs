@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium, expect } from "@playwright/test";
 import { pick } from "./browser/controls.mjs";
+import { openPanel, openProfiles } from "./remote-lab/panel.mjs";
 import { twoTabPublish } from "./remote-lab-race.mjs";
 
 const spec = process.env.HOPRISM_LAB_SPEC
@@ -57,13 +58,14 @@ try {
     );
   } else if (mode === "import") {
     await loginBrowser(address("panel"));
-    await page.goto(`${address("panel")}/profile`);
-    const selection = page.getByLabel("当前后端");
-    await expect(selection).toHaveText("Lab A");
-    await expect(page.getByRole("button", { name: "工作订阅 菜单" })).toBeVisible();
+    const { selection } = await openProfiles(page, address("panel"));
+    const workMenu = page.getByRole("button", { name: "工作订阅 菜单" });
+    await expect(workMenu).toBeVisible();
     await pick(selection, "Lab B");
     await expect(selection).toHaveText("Lab B");
-    await expect(page.getByRole("button", { name: "工作订阅 菜单" })).toHaveCount(0);
+    await expect(page.getByRole("heading", { name: "还没有订阅" })).toBeVisible();
+    await expect(page.getByRole("main").getByRole("alert")).toHaveCount(0);
+    await expect(workMenu).toHaveCount(0);
     await page
       .getByLabel("订阅文件链接")
       .fill("http://fixture:8000/travel.yaml?case=first-browser-import");
@@ -80,12 +82,13 @@ try {
     await expect(page.getByRole("button", { name: `${imported.name} 菜单` })).toBeVisible();
     await pick(selection, "Lab A");
     await expect(selection).toHaveText("Lab A");
-    await expect(page.getByRole("button", { name: "工作订阅 菜单" })).toBeVisible();
+    await expect(workMenu).toBeVisible();
     await expect(page.getByRole("button", { name: `${imported.name} 菜单` })).toHaveCount(0);
   } else if (mode === "export") {
     await loginBrowser(address("panel"));
-    await page.goto(`${address("panel")}/settings`);
-    await page.getByRole("button", { name: "备份设置", exact: true }).click();
+    const backup = page.getByRole("button", { name: "备份设置", exact: true });
+    await openPanel(backup, `${address("panel")}/settings`);
+    await backup.click();
     const button = page.getByRole("button", { name: "导出当前实例配置", exact: true });
     await expect(button).toBeVisible();
     await page.screenshot({ path: join(output, "settings-export.png") });
@@ -97,8 +100,9 @@ try {
     assert.equal(await download.failure(), null);
   } else if (mode === "recover") {
     await loginBrowser(address("recovery"));
-    await page.goto(`${address("recovery")}/`);
-    await page.getByRole("button", { name: "恢复面板备份", exact: true }).click();
+    const restore = page.getByRole("button", { name: "恢复面板备份", exact: true });
+    await openPanel(restore, `${address("recovery")}/`);
+    await restore.click();
     const dialog = page.getByRole("dialog", { name: "恢复面板备份" });
     await dialog
       .getByLabel("SQLite 或加密 .hprm 完整备份")
@@ -106,14 +110,14 @@ try {
     await dialog.getByRole("button", { name: "恢复", exact: true }).click();
     const confirmation = page.getByRole("alertdialog");
     await confirmation.getByRole("button", { name: "确认", exact: true }).click();
-    const overviewHeading = page.getByRole("heading", { name: "首页", exact: true });
+    const overview = page.getByRole("button", { name: "首页设置", exact: true });
     const usernameInput = page.locator('input[name="username"]');
-    await expect(overviewHeading.or(usernameInput)).toBeVisible({ timeout: 25_000 });
+    await expect(overview.or(usernameInput)).toBeVisible({ timeout: 25_000 });
     if (await usernameInput.isVisible()) {
       await loginBrowser(address("recovery"));
-      await page.reload();
+      await openPanel(overview);
     }
-    await expect(overviewHeading).toBeVisible();
+    await expect(page.getByRole("heading", { name: "首页", exact: true })).toBeVisible();
     await page.screenshot({ path: join(output, "cold-panel-recovered.png") });
   } else {
     const url = `${address("zashboard")}/?hostname=127.0.0.1&port=${ports.c}&secret=lab-portable-a&label=Lab-C#/proxies`;

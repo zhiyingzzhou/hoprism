@@ -2,12 +2,22 @@ import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { evidence, expect, openPage, test } from "./fixture.mjs";
 
-async function layout(card, boundary) {
-  const metrics = await card.evaluate((element) => {
+async function layout(card) {
+  return card.evaluate(async (element) => {
+    // The compact summary can mount before the rail and picker finish resizing.
+    // Read both edges in the same frame, even with reduced motion enabled.
+    const drawer = element.closest('[role="dialog"]');
+    const boundary = drawer ?? element.closest(".workspace-rail").querySelector(".backend-select");
+    const targets = drawer ? [drawer] : [element.closest(".shell"), boundary];
+    await Promise.all(
+      targets.flatMap((node) => node.getAnimations().map((animation) => animation.finished)),
+    );
     const card = element.getBoundingClientRect();
+    const bounds = boundary.getBoundingClientRect();
     const viewport = element.closest(".sidebar-nav-scroll");
     const clip = viewport.getBoundingClientRect();
     return {
+      footerGap: (drawer ? bounds.bottom : bounds.top) - card.bottom,
       card: {
         left: card.left,
         top: card.top,
@@ -25,14 +35,6 @@ async function layout(card, boundary) {
       horizontalOverflow: viewport.scrollWidth - viewport.clientWidth,
     };
   });
-  const bounds = await boundary.boundingBox();
-  return {
-    ...metrics,
-    footerGap:
-      bounds.y +
-      ((await boundary.getAttribute("role")) === "dialog" ? bounds.height : 0) -
-      metrics.card.bottom,
-  };
 }
 
 async function captureClosedCard(page, info, skin, metrics) {
@@ -73,7 +75,6 @@ for (const [skin, theme] of [
       ? page.getByRole("dialog", { name: "主导航" })
       : page.locator(".workspace-rail");
     const picker = page.getByRole("combobox", { name: "当前后端" });
-    const boundary = narrow ? sidebar : picker;
     const traffic = sidebar.getByLabel("实时流量", { exact: true });
     const toggle = traffic.getByRole("button", { name: "实时状态", exact: true });
     const graph = traffic.getByRole("button", { name: "切换流量图样式" });
@@ -83,19 +84,20 @@ for (const [skin, theme] of [
     await expect(traffic).toContainText(/B\/s/);
     await expect(toggle).toHaveAttribute("aria-expanded", "true");
     await expect(toggle.locator(".status-dot")).toBeVisible();
-    states.expanded = await layout(traffic, boundary);
+    states.expanded = await layout(traffic);
     await toggle.click();
     await expect(toggle).toHaveAttribute("aria-expanded", "false");
     await expect(graph).toHaveCount(0);
     await expect(toggle.locator(".status-dot")).toBeVisible();
-    states.closed = await layout(traffic, boundary);
+    states.closed = await layout(traffic);
     await captureClosedCard(page, info, skin, states.closed);
 
     if (!narrow) {
       await sidebar.getByRole("button", { name: "收起导航栏" }).click();
       const summary = sidebar.getByRole("group", { name: "实时流量摘要" });
       await expect(summary).toContainText(/B\/s/);
-      states.compact = await layout(summary, boundary);
+      states.compact = await layout(summary);
+      expect(states.compact.card.width).toBeLessThan(states.closed.card.width);
       await sidebar.getByRole("button", { name: "展开导航栏" }).click();
       await expect(toggle).toHaveAttribute("aria-expanded", "false");
     }
@@ -115,7 +117,7 @@ for (const [skin, theme] of [
     await viewport.evaluate((node) => {
       node.scrollTop = node.scrollHeight;
     });
-    states.shortExpanded = await layout(traffic, boundary);
+    states.shortExpanded = await layout(traffic);
     expect(states.shortExpanded.maxScroll).toBeGreaterThan(0);
     expect(
       Math.abs(states.shortExpanded.maxScroll - states.shortExpanded.scrollTop),
@@ -126,7 +128,7 @@ for (const [skin, theme] of [
     await viewport.evaluate((node) => {
       node.scrollTop = node.scrollHeight;
     });
-    states.shortClosed = await layout(traffic, boundary);
+    states.shortClosed = await layout(traffic);
     await expect(toggle).toBeInViewport({ ratio: 0.98 });
     if (narrow) await sidebar.getByRole("button", { name: "关闭导航" }).click();
     await expect(picker).toBeInViewport({ ratio: 0.98 });
