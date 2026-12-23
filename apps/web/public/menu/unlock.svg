@@ -1,12 +1,1 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 36 36" fill="none">
-  <defs>
-    <linearGradient id="bg-unlock" x1="0" y1="0" x2="36" y2="36" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#f43f5e"/>
-      <stop offset="1" stop-color="#e11d48"/>
-    </linearGradient>
-  </defs>
-  <rect width="36" height="36" rx="10" fill="url(#bg-unlock)"/>
-  <path d="M14.5 9.8h7" stroke="#ffffff" stroke-width="2.2" stroke-linecap="round"/>
-  <path d="M15.8 9.8v5.8L10.6 24a1.8 1.8 0 0 0 1.54 2.7h11.72A1.8 1.8 0 0 0 25.4 24l-5.2-8.4V9.8" stroke="#ffffff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
-  <path d="M12.9 20.6h10.2" stroke="#ffffff" stroke-width="2.2" stroke-linecap="round"/>
-</svg>
+<svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" fill="none" viewBox="0 0 36 36"><defs><linearGradient id="bg-unlock" x1="0" x2="36" y1="0" y2="36" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#f43f5e"/><stop offset="1" stop-color="#e11d48"/></linearGradient></defs><rect width="36" height="36" fill="url(#bg-unlock)" rx="10"/><path stroke="#fff" stroke-linecap="round" stroke-width="2.2" d="M14.5 9.8h7"/><path stroke="#fff" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" d="M15.8 9.8v5.8L10.6 24a1.8 1.8 0 0 0 1.54 2.7h11.72A1.8 1.8 0 0 0 25.4 24l-5.2-8.4V9.8"/><path stroke="#fff" stroke-linecap="round" stroke-width="2.2" d="M12.9 20.6h10.2"/></svg>
