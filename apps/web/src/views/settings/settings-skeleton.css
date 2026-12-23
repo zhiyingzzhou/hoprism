@@ -1,0 +1,48 @@
+@layer properties, theme, base, components, app, utilities;
+
+@layer app {
+  .setting-placeholder-input.skeleton-block,
+  .setting-placeholder-select.skeleton-block {
+    width: 100%;
+    height: 40px;
+    border-radius: var(--radius-xl);
+  }
+  .setting-placeholder-toggle.skeleton-block {
+    width: 36px;
+    height: 20px;
+    border-radius: var(--radius-pill);
+    flex: none;
+  }
+  .setting-placeholder-check.skeleton-block {
+    width: 16px;
+    height: 16px;
+    flex: none;
+  }
+  .setting-placeholder-row-text {
+    display: grid;
+    min-width: 0;
+    gap: 6px;
+  }
+  .setting-group li .setting-placeholder-select.skeleton-block,
+  .setting-value-status:has(.setting-placeholder-select) {
+    width: 88px;
+    height: 32px;
+  }
+  .setting-value-status:has(.setting-placeholder-toggle) {
+    width: 36px;
+  }
+  .setting-placeholder-theme.skeleton-block {
+    width: 152px;
+    max-width: 100%;
+    height: 36px;
+    border-radius: var(--radius-pill);
+  }
+  .setting-placeholder-chevron.skeleton-block {
+    width: 16px;
+    height: 16px;
+  }
+  .settings-card-placeholders,
+  .settings-search-placeholder {
+    pointer-events: none;
+  }
+}

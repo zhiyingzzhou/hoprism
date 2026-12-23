@@ -1,0 +1,12 @@
+@layer properties, theme, base, components, app, utilities;
+
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "./tokens.css";
+@import "./themes/flow.css";
+@import "./themes/classic.css";
+@import "./base.css";
+@import "./layout.css";
+@import "../components/layout/base-page.css";
+@import "../components/loading-skeleton.css";
+@import "../components/workspace-shell.css";

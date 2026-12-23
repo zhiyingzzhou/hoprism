@@ -1,0 +1,10 @@
+dns {
+    upstream {
+        docker: 'udp://127.0.0.11:53'
+    }
+    routing {
+        request {
+            fallback: docker
+        }
+    }
+}

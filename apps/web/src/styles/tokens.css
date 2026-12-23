@@ -1,0 +1,350 @@
+@font-face {
+  font-family: "Inter";
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src:
+    local("Inter"),
+    url("../assets/fonts/inter.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "JetBrains Mono";
+  font-style: normal;
+  font-weight: 100 800;
+  font-display: swap;
+  src:
+    local("JetBrains Mono"),
+    url("../assets/fonts/jetbrainsmono.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "Noto Sans SC";
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  unicode-range:
+    U+2000-206F, U+2E80-2EFF, U+3000-303F, U+31C0-31EF, U+3200-33FF, U+3400-4DBF, U+4E00-9FFF,
+    U+F900-FAFF, U+FE10-FE19, U+FE30-FE4F, U+FF00-FFEF, U+20000-2A6DF;
+  src:
+    local("Noto Sans SC"),
+    url("../assets/fonts/notosanssc.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "Twemoji";
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  size-adjust: 118%;
+  ascent-override: 82%;
+  descent-override: 20%;
+  line-gap-override: 0%;
+  unicode-range:
+    U+200D, U+231A-231B, U+2328, U+23CF, U+23E9-23F3, U+23F8-23FA, U+2600-27BF, U+2934-2935,
+    U+2B05-2B07, U+2B1B-2B1C, U+2B50, U+2B55, U+3030, U+303D, U+3297, U+3299, U+FE0F,
+    U+1F000-1FAFF, U+E0062-E007F;
+  src: url("../assets/fonts/twemoji.woff2") format("woff2");
+}
+
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+@custom-variant classic (&:where([data-skin="classic"], [data-skin="classic"] *));
+
+@theme static inline {
+  --text-3xs: 0.625rem;
+  --text-2xs: 0.6875rem;
+  --text-control: 0.8125rem;
+  --text-panel-title: 0.9375rem;
+  --spacing-icon-sm: 0.9375rem;
+  --text-page-title: var(--page-title-size);
+  --color-notice-foreground: var(--notice-foreground);
+  --color-notice-focus: var(--notice-focus);
+  --color-qr-surface: var(--qr-surface);
+  --font-sans: var(--font-sans-stack);
+  --font-mono: var(--font-mono-stack);
+  --radius-pill: 9999px;
+  --radius-tiny: calc(var(--radius) / 6);
+  --radius-xs: calc(var(--radius) / 3);
+  --radius-compact: calc(var(--radius) / 2);
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+  --radius-2xl: calc(var(--radius) + 8px);
+  --radius-3xl: calc(var(--radius) + 12px);
+  --radius-4xl: calc(var(--radius) + 16px);
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-hover: var(--primary-hover);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary-text: var(--primary-text);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-solid: var(--destructive-solid);
+  --color-destructive-hover: var(--destructive-hover);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-destructive-text: var(--destructive-text);
+  --color-highlight: var(--highlight);
+  --color-highlight-text: var(--highlight-text);
+  --color-highlight-foreground: var(--highlight-foreground);
+  --color-highlight-soft: var(--highlight-soft);
+  --color-success: var(--success);
+  --color-success-text: var(--success-text);
+  --color-warning: var(--warning);
+  --color-warning-foreground: var(--warning-foreground);
+  --color-warning-text: var(--warning-text);
+  --color-backdrop: var(--backdrop);
+  --color-info: var(--info);
+  --color-info-text: var(--info-text);
+  --color-upload: var(--upload);
+  --color-download: var(--download);
+  --color-memory: var(--memory);
+  --color-upload-text: oklch(from var(--upload) var(--metric-lightness) c h);
+  --color-download-text: oklch(from var(--download) var(--metric-lightness) c h);
+  --color-memory-text: oklch(from var(--memory) var(--metric-lightness) c h);
+  --color-surface: var(--surface);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-ring-offset-background: var(--background);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+}
+
+:root {
+  --font-emoji: "Twemoji";
+  --font-sans-stack:
+    "Inter", "Noto Sans SC", var(--font-emoji), ui-sans-serif, system-ui, sans-serif;
+  --font-mono-stack: "JetBrains Mono", var(--font-emoji), ui-monospace, SFMono-Regular, monospace;
+  --radius: 0.75rem;
+  --z-decoration: -1;
+  --z-sticky: 20;
+  --z-content: 1;
+  --z-control: 2;
+  --z-navigation: 11;
+  --z-scrollbar: 12;
+  --qr-surface: #fff;
+  --metric-lightness: min(l, 0.46);
+  --notice-foreground: #fff;
+  --brand-bilibili: #18b9ed;
+  --brand-disney: #193574;
+  --brand-disney-dark: #a8c7ff;
+  --brand-tiktok-red: #f0486a;
+  --brand-tiktok-blue: #32c4c7;
+  --notice-focus: var(--notice-foreground);
+  --z-drawer: 40;
+  --z-dialog: 50;
+  --z-alert: 60;
+  --z-toast: 65;
+  --z-popover: 70;
+  --z-submenu: 75;
+  --z-tooltip: 90;
+  --field-gap: 0.5rem;
+  --form-gap: 1rem;
+  --page-gutter: 16px;
+  --expanded-rail-width: 232px;
+  --compact-rail-width: 72px;
+  --page-title-size: 22px;
+  --duration-fast: 150ms;
+  --duration-normal: 200ms;
+  --duration-slow: 300ms;
+  /* Bound lightness and chroma so white text stays readable on bright custom accents. */
+  --gradient-brand: linear-gradient(
+    135deg,
+    oklch(from var(--primary) min(l, 0.52) min(c, 0.21) h),
+    oklch(from var(--primary) min(l, 0.47) min(c, 0.21) calc(h + 10))
+  );
+  --brand-overlay: oklch(0 0 0 / 14%);
+  --progress-fill: var(--gradient-brand);
+  --destructive-solid: oklch(from var(--destructive) clamp(0.3, l, 0.5) min(c, 0.19) h);
+  --info-text: oklch(from var(--info) min(l, 0.49) min(c, 0.19) h);
+  --destructive-hover: color-mix(in srgb, var(--destructive-solid) 90%, black);
+  --destructive-text: oklch(from var(--destructive) min(l, 0.45) min(c, 0.19) h);
+  --success-text: oklch(from var(--success) min(l, 0.46) min(c, 0.14) h);
+  --warning-foreground: oklch(from var(--warning) min(l, 0.46) min(c, 0.14) h);
+  --warning-text: var(--warning-foreground);
+  --globe-route-light: oklch(from var(--highlight) min(l, 0.49) c h);
+  --globe-route-dark: oklch(from var(--highlight) max(l, 0.77) c h);
+  --scroll-thumb: color-mix(in srgb, var(--foreground) 50%, transparent);
+  --scroll-thumb-hover: color-mix(in srgb, var(--foreground) 70%, transparent);
+  color-scheme: light;
+  font-family: var(--font-sans);
+  color: var(--foreground);
+  background: var(--background);
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --metric-lightness: max(l, 0.78);
+  --info-text: oklch(from var(--info) max(l, 0.77) min(c, 0.14) h);
+  --destructive-hover: color-mix(in srgb, var(--destructive-solid) 90%, white);
+  --destructive-text: oklch(from var(--destructive) max(l, 0.82) min(c, 0.13) h);
+  --success-text: oklch(from var(--success) max(l, 0.79) min(c, 0.15) h);
+  --warning-foreground: oklch(from var(--warning) max(l, 0.84) min(c, 0.13) h);
+}
+
+@media (min-width: 640px) {
+  :root {
+    --page-gutter: 32px;
+  }
+}
+
+:root[data-font="sans"] {
+  --font-sans-stack: Arial, "PingFang SC", var(--font-emoji), sans-serif;
+}
+:root[data-font="serif"] {
+  --font-sans-stack: Georgia, "Songti SC", var(--font-emoji), serif;
+}
+:root[data-font="mono"] {
+  --font-sans-stack: var(--font-mono-stack);
+}
+:root[data-font="custom"] {
+  --font-sans-stack:
+    var(--font-emoji),
+    var(--font-sans-custom, "Inter", "Noto Sans SC", ui-sans-serif, system-ui, sans-serif);
+}
+
+@utility flow-card-grid {
+  display: grid;
+  grid-auto-rows: 1fr;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--page-grid-gap);
+  @media (min-width: 40rem) {
+    @container card-list (min-width: 35rem) {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+  @media (min-width: 80rem) {
+    @container card-list (min-width: 53rem) {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+  }
+}
+
+@utility shadow-card {
+  box-shadow: var(--shadow-card);
+}
+
+@utility card-action-size {
+  width: 2rem;
+  height: 2rem;
+  @media (pointer: coarse) {
+    width: 2.75rem;
+    height: 2.75rem;
+  }
+}
+
+@utility shadow-pop {
+  box-shadow: var(--shadow-pop);
+}
+
+@utility shadow-float {
+  box-shadow: var(--shadow-float);
+}
+
+@utility bg-hatch {
+  background-color: var(--surface);
+  background-image: repeating-linear-gradient(-45deg, var(--hatch) 0 1.5px, transparent 1.5px 5px);
+  background-size: 7px 7px;
+}
+
+/* Small mono uppercase label (section eyebrows, units). */
+@utility eyebrow {
+  font-family: var(--font-mono);
+  font-size: var(--text-3xs);
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted-foreground);
+}
+
+@layer components {
+  .field-surface {
+    border: 1px solid var(--tool-border, var(--input));
+    background-color: var(--field-background, var(--card));
+  }
+  .field-surface:focus-visible,
+  .input-shell:focus-within {
+    background-color: var(--card);
+  }
+  @media (hover: hover) {
+    .field-surface[data-variant="plain"]:hover {
+      background-color: var(--muted);
+    }
+  }
+
+  .card-surface {
+    background-color: var(--card);
+    border-radius: var(--radius-2xl);
+    box-shadow: var(--shadow-card);
+  }
+
+  .surface-inset {
+    border: 1px solid var(--border);
+    border-radius: var(--radius-2xl);
+    background-color: color-mix(in srgb, var(--surface) 60%, transparent);
+  }
+
+  .icon-surface {
+    border: 1px solid var(--border);
+    background-color: var(--card);
+  }
+  [data-skin="classic"] .icon-surface {
+    border-color: transparent;
+    background-color: transparent;
+  }
+  .tool-surface {
+    border: 1px solid var(--tool-border, var(--border));
+    box-shadow: var(--tool-shadow, none);
+    background-color: var(--card);
+  }
+  .notice-filled {
+    --notice-tone: var(--info);
+    --notice-background: oklch(from var(--notice-tone) min(l, 0.48) min(c, 0.17) h);
+    background-color: var(--notice-background);
+    color: var(--notice-foreground);
+  }
+  .notice-filled[data-tone="neutral"] {
+    --notice-background: var(--foreground);
+    --notice-foreground: var(--background);
+    --notice-focus: var(--notice-foreground);
+  }
+  .notice-filled[data-tone="success"] {
+    --notice-tone: var(--success);
+  }
+  .notice-filled[data-tone="warning"] {
+    --notice-tone: var(--warning);
+  }
+  .notice-filled[data-tone="error"] {
+    --notice-tone: var(--destructive);
+  }
+  .setting-glyph {
+    background-color: var(--card);
+    color: var(--muted-foreground);
+  }
+  [data-skin="classic"] .setting-glyph {
+    background-color: oklch(from var(--glyph-tone) min(l, 0.54) min(c, 0.18) h);
+    color: var(--notice-foreground);
+  }
+}

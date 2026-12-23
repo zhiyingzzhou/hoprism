@@ -1,0 +1,32 @@
+{
+  "log": { "level": "info" },
+  "dns": {
+    "servers": [{ "type": "udp", "tag": "docker", "server": "127.0.0.11" }]
+  },
+  "inbounds": [{ "type": "mixed", "tag": "mixed", "listen": "0.0.0.0", "listen_port": 7890 }],
+  "outbounds": [
+    { "type": "selector", "tag": "Lab Route", "outbounds": ["Lab Direct", "Lab Egress"] },
+    { "type": "direct", "tag": "Lab Direct" },
+    {
+      "type": "socks",
+      "tag": "Lab Egress",
+      "server": "egress",
+      "server_port": 1080,
+      "version": "5"
+    }
+  ],
+  "route": {
+    "default_domain_resolver": "docker",
+    "rules": [
+      { "clash_mode": "Global", "action": "route", "outbound": "Lab Egress" },
+      { "clash_mode": "Direct", "action": "route", "outbound": "Lab Direct" },
+      { "domain": "origin", "action": "route", "outbound": "Lab Route" },
+      { "clash_mode": "Rule", "action": "route", "outbound": "Lab Direct" }
+    ],
+    "final": "Lab Direct"
+  },
+  "experimental": {
+    "cache_file": { "enabled": true, "path": "/data/cache.db" },
+    "clash_api": { "external_controller": "0.0.0.0:9090", "default_mode": "Rule" }
+  }
+}

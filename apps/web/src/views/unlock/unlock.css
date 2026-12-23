@@ -1,0 +1,33 @@
+@layer properties, theme, base, components, app, utilities;
+
+@layer app {
+  .unlock-page .page-scroll {
+    container: card-list / inline-size;
+  }
+  .unlock-mark {
+    width: 1.5rem;
+    height: 1.5rem;
+  }
+  .mark-bilibili {
+    color: var(--brand-bilibili);
+  }
+  .mark-disney {
+    color: var(--brand-disney);
+  }
+  [data-theme="dark"] .mark-disney {
+    color: var(--brand-disney-dark);
+  }
+  .mark-tiktok {
+    filter: drop-shadow(0.9px 0.6px 0 var(--brand-tiktok-red))
+      drop-shadow(-0.7px -0.6px 0 var(--brand-tiktok-blue));
+  }
+  .unlock-status [data-slot="tag"] {
+    height: auto;
+    min-height: 1.25rem;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+  }
+  .unlock-status svg {
+    flex: none;
+  }
+}

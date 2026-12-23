@@ -1,0 +1,13 @@
+mixed-port: 7890
+allow-lan: true
+bind-address: "*"
+external-controller: 0.0.0.0:9090
+secret: lab-portable-a
+mode: rule
+log-level: info
+ipv6: false
+proxy-groups:
+  - { name: A-原配置, type: select, proxies: [DIRECT, REJECT] }
+rules:
+  - DOMAIN,original-a.test,REJECT
+  - MATCH,A-原配置

@@ -1,0 +1,251 @@
+name: Hoprism CI
+
+on:
+  workflow_call:
+  pull_request:
+    branches:
+      - main
+      - "release/**"
+  push:
+    branches:
+      - main
+      - "release/**"
+  workflow_dispatch:
+    inputs:
+      full_soak:
+        description: Run the 30-minute log retention test
+        type: boolean
+        default: false
+      docker_tun:
+        description: Exercise a real TUN device in an isolated Docker network
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
+
+jobs:
+  quality:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Lint helper scripts
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y shellcheck python3-pyflakes
+          git ls-files -z '*.sh' | xargs -0 shellcheck -S warning
+          git ls-files -z '*.py' | xargs -0 python3 -m pyflakes
+      - &node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+      - &pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          cache: true
+      - &go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: apps/api/go.mod
+          cache-dependency-path: apps/api/go.sum
+      - &install
+        run: pnpm install --frozen-lockfile
+      - name: Check contracts, workflows, web build, unit tests and API races
+        run: pnpm check
+      - name: Verify standalone, embedded and init builds
+        working-directory: apps/api
+        run: |
+          export CGO_ENABLED=0
+          GOOS=windows GOARCH=amd64 go build -o /dev/null ./cmd/hoprism
+          go build -tags embedweb -o /dev/null ./cmd/hoprism
+          go build -o /dev/null ./cmd/hoprism-init
+
+  deployment:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - *checkout
+      - *node
+      - *pnpm
+      - *install
+      - name: Verify the independent API build and export the static production web
+        run: |
+          docker buildx build --target build .
+          docker buildx build --target web-dist --output "type=local,dest=$RUNNER_TEMP/web" .
+          test -s "$RUNNER_TEMP/web/index.html"
+      - name: Validate deployment config
+        run: |
+          docker compose -f deploy/docker-compose.yml --env-file deploy/env.example config >/dev/null
+          docker compose -f deploy/docker-compose.mihomo.yml --env-file deploy/env.example config >/dev/null
+          docker compose -f compose.yaml --env-file /dev/null config >/dev/null
+      - name: Build the panel image and extract its production executable
+        env:
+          COMPOSE_PROJECT_NAME: hoprism-ci
+          HOPRISM_BIND: 127.0.0.1
+        run: |
+          mkdir -p "$RUNNER_TEMP/runtime"
+          docker compose --env-file /dev/null build api
+          trap 'docker compose --env-file /dev/null down --volumes' EXIT
+          docker compose --env-file /dev/null create --no-build api
+          docker compose cp api:/usr/local/bin/hoprism "$RUNNER_TEMP/runtime/hoprism"
+          docker compose up -d --no-build --wait api
+          origin="http://$(docker compose port api 9280)"
+          curl --noproxy '*' -fsS "$origin/offline.html" | cmp - "$RUNNER_TEMP/web/offline.html"
+          curl --noproxy '*' -fsS "$origin/" -o "$RUNNER_TEMP/home.html"
+          python3 - "$RUNNER_TEMP" <<'PY'
+          import sys
+          from pathlib import Path
+
+          root = Path(sys.argv[1])
+          template = (root / "web/index.html").read_text()
+          home = (root / "home.html").read_text()
+          head = template[template.index("<head>"):template.index("</head>") + len("</head>")]
+          if head not in home or 'data-boot-surface="auth-setup"' not in home:
+              sys.exit("Unexpected initial panel page or asset references")
+          PY
+          entry_asset=$(sed -n 's/.*<script type="module"[^>]* src="\([^"]*\)".*/\1/p' "$RUNNER_TEMP/web/index.html")
+          test -n "$entry_asset"
+          curl --noproxy '*' -fsS -H 'Accept-Encoding: gzip' "$origin$entry_asset" | gzip -dc | cmp - "$RUNNER_TEMP/web${entry_asset}"
+      - &mihomo
+        name: Extract the pinned Mihomo executable
+        run: |
+          mkdir -p "$RUNNER_TEMP/runtime"
+          image=$(jq -er .mihomo.image tools/upstreams.json)
+          core=$(docker create "$image")
+          trap 'docker rm "$core" >/dev/null' EXIT
+          docker cp "$core:/mihomo" "$RUNNER_TEMP/runtime/mihomo"
+          "$RUNNER_TEMP/runtime/mihomo" -v | grep -F "$(jq -er .mihomo.tag tools/upstreams.json) "
+      - name: Verify the panel image with an independent Mihomo container
+        env:
+          HOPRISM_LAB_IMAGE: hoprism-ci-api
+        run: |
+          HOPRISM_LAB_MOUNT=bind sh tests/docker-smoke.sh
+          HOPRISM_LAB_MOUNT=volume sh tests/docker-smoke.sh
+      - name: Cache pinned upstream checkouts
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/upstreams
+          key: upstreams-${{ hashFiles('tools/upstreams.json') }}
+      - name: Verify pinned upstreams
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          while IFS= read -r project; do
+            repository=$(jq -er --arg project "$project" '.[$project].repository' tools/upstreams.json)
+            tag=$(jq -er --arg project "$project" '.[$project].tag' tools/upstreams.json)
+            checkout="$RUNNER_TEMP/upstreams/$project"
+            if [[ ! -d "$checkout/.git" ]]; then
+              git clone --quiet --depth=1 --branch "$tag" -- "$repository" "$checkout"
+            fi
+            node tools/upstreams.mjs "$project" "$checkout"
+          done < <(jq -r 'keys[]' tools/upstreams.json)
+      - name: Install Chromium
+        run: pnpm exec playwright install --with-deps --no-shell chromium
+      - name: Cache the verified Zashboard archive
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .artifacts/remote-lab/zashboard-*.zip
+          key: zashboard-${{ hashFiles('tools/upstreams.json') }}
+      - name: Prove cold migration and panel-only restore with three independent cores
+        run: |
+          docker image tag hoprism-ci-api hoprism-remote-lab:under-test
+          trap 'docker compose -p hoprism-remote-lab -f tests/remote-lab/compose.yaml --profile recovery down --volumes' EXIT
+          sh tests/remote-lab/zashboard.sh
+          python3 tests/remote-lab.py --reset-lab
+          HOPRISM_PANEL_IMAGE=hoprism-ci-api sh tests/docker-panel-backup.sh
+      - name: Test real forwarding, recovery and rollback with the packaged binary
+        env:
+          MIHOMO_BIN: ${{ runner.temp }}/runtime/mihomo
+          HOPRISM_API_BIN: ${{ runner.temp }}/runtime/hoprism
+          HOPRISM_REAL_EVIDENCE: ${{ runner.temp }}/real-core.json
+        run: node tests/real-core.mjs
+      - name: Preserve deployment reports
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: deployment-evidence
+          path: |
+            ${{ runner.temp }}/real-core.json
+            .artifacts/remote-lab/report.json
+          retention-days: 7
+          if-no-files-found: ignore
+
+  acceptance:
+    env:
+      FULL_ACCEPTANCE: >-
+        ${{ github.event_name == 'workflow_dispatch' || github.ref_type == 'tag' ||
+            startsWith(github.ref, 'refs/heads/release/') || startsWith(github.base_ref, 'release/') ||
+            startsWith(github.head_ref, 'release/') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - *checkout
+      - *node
+      - *pnpm
+      - *go
+      - *install
+      - *mihomo
+      - name: Build the API and isolated subscription fixture
+        working-directory: apps/api
+        run: |
+          CGO_ENABLED=0 go build -o "$RUNNER_TEMP/runtime/hoprism" ./cmd/hoprism
+          go test -tags browserfixture -c -o "$RUNNER_TEMP/runtime/hoprism-source.test" ./internal/server
+      - name: Build the production web and an alternate release for PWA rollback
+        working-directory: apps/web
+        run: |
+          pnpm exec vite build --outDir "$RUNNER_TEMP/web"
+          pnpm exec vite build --assetsDir assets/alternate --outDir "$RUNNER_TEMP/alternate-web"
+      - name: Install Playwright's pinned browsers
+        run: pnpm exec playwright install --with-deps --no-shell chromium firefox webkit
+      - name: Verify live network traffic and logs
+        run: pnpm test:live-network
+      - name: Test desktop and mobile workflows
+        env: &lab
+          MIHOMO_BIN: ${{ runner.temp }}/runtime/mihomo
+          HOPRISM_API_BIN: ${{ runner.temp }}/runtime/hoprism
+          HOPRISM_SOURCE_TEST_BIN: ${{ runner.temp }}/runtime/hoprism-source.test
+          HOPRISM_WEB_DIST: ${{ runner.temp }}/web
+          HOPRISM_ALTERNATE_WEB_DIST: ${{ runner.temp }}/alternate-web
+          HOPRISM_FULL_SOAK: ${{ inputs.full_soak && '1' || '0' }}
+          HOPRISM_DOCKER_TUN_TEST: ${{ inputs.docker_tun && '1' || '0' }}
+        run: |
+          if [[ "$HOPRISM_DOCKER_TUN_TEST" == 1 ]]; then test -c /dev/net/tun; fi
+          if [[ "$FULL_ACCEPTANCE" == true ]]; then suite=regression; else suite=smoke; fi
+          HOPRISM_PLAYWRIGHT_OUTPUT="test-results/$suite" pnpm "test:e2e:$suite"
+      - name: Measure performance and retention in isolation
+        if: env.FULL_ACCEPTANCE == 'true'
+        env: *lab
+        run: HOPRISM_PLAYWRIGHT_OUTPUT=test-results/performance pnpm test:e2e:performance
+      - name: Test Firefox and WebKit with real Mihomo
+        env: *lab
+        run: |
+          specs=()
+          if [[ "$FULL_ACCEPTANCE" != true ]]; then specs=(cross-browser.compat.mjs); fi
+          export HOPRISM_PLAYWRIGHT_OUTPUT=test-results/compatibility
+          pnpm test:compat --project=firefox --project=webkit --workers=2 "${specs[@]}"
+      - name: Repeat PWA deployment and rollback in Chromium
+        if: github.event_name == 'workflow_dispatch'
+        env: *lab
+        run: |
+          export HOPRISM_PLAYWRIGHT_OUTPUT=test-results/pwa-deployment-stress
+          HOPRISM_PWA_ROUND_TRIPS=5 pnpm test:e2e pwa-deployment.spec.mjs --repeat-each=6 --global-timeout=600000
+      - name: Preserve test reports and failure screenshots
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: acceptance-evidence
+          path: test-results
+          retention-days: 7
+          if-no-files-found: ignore

@@ -1,0 +1,23 @@
+external-controller: 0.0.0.0:9090
+mixed-port: 7890
+allow-lan: true
+bind-address: "*"
+ipv6: false
+mode: rule
+log-level: info
+profile:
+  store-selected: true
+proxy-providers:
+  Lab Nodes:
+    type: inline
+    payload:
+      - { name: Lab Egress, type: socks5, server: egress, port: 1080 }
+proxy-groups:
+  - name: Lab Route
+    type: select
+    proxies: [DIRECT, REJECT]
+    use: [Lab Nodes]
+    url: http://origin:8000/probe/delay
+rules:
+  - DOMAIN,origin,Lab Route
+  - MATCH,DIRECT

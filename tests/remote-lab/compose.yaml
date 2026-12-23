@@ -1,0 +1,77 @@
+name: hoprism-remote-lab
+
+x-isolated: &isolated
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  tmpfs: [/tmp]
+
+x-core: &core
+  <<: *isolated
+  image: metacubex/mihomo:v1.19.33@sha256:9211361a3ed85305383288d38c05e85862d6d5a590c10007c37fc059cca82e9c
+  command: [-d, /tmp, -f, /boot/config.yaml]
+
+x-python: &python
+  <<: *isolated
+  image: python:3.13-alpine@sha256:9ef1a599f863231c3d91e941389bfdc4a2d6070557243d54df1a4e57015b960e
+
+x-hop: &hop
+  <<: *core
+  volumes: [./hop.yaml:/boot/config.yaml:ro]
+
+services:
+  panel:
+    <<: *isolated
+    build: ../..
+    image: hoprism-remote-lab:under-test
+    ports: [127.0.0.1:18870:9280]
+    volumes: [panel-data:/data, panel-backups:/backups]
+    healthcheck:
+      test: [CMD, /usr/local/bin/hoprism, healthcheck]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+  recovery:
+    <<: *isolated
+    profiles: [recovery]
+    image: hoprism-remote-lab:under-test
+    ports: [127.0.0.1:18873:9280]
+    tmpfs:
+      - /tmp
+      - /data:uid=65532,gid=65532,mode=0700
+      - /backups:uid=65532,gid=65532,mode=0700
+  core-a:
+    <<: *core
+    image: metacubex/mihomo:v1.19.33@sha256:9211361a3ed85305383288d38c05e85862d6d5a590c10007c37fc059cca82e9c
+    command: [-d, /tmp, -f, /boot/config.yaml, -secret, lab-only-a]
+    volumes: [./boot-a.yaml:/boot/config.yaml:ro]
+    ports: [127.0.0.1:19291:9090, 127.0.0.1:19791:7890]
+  core-b:
+    <<: *core
+    command: [-d, /tmp, -f, /boot/config.yaml, -secret, lab-only-b]
+    volumes: [./boot-b.yaml:/boot/config.yaml:ro]
+    ports: [127.0.0.1:19292:9090, 127.0.0.1:19792:7890]
+  core-c:
+    <<: *core
+    # The exported directory and file are private to the user running remote-lab.py.
+    user: "${HOPRISM_LAB_CORE_USER:-0:0}"
+    volumes: [../../.artifacts/remote-lab/destination:/boot:ro]
+    ports: [127.0.0.1:19293:9090, 127.0.0.1:19793:7890]
+  hop-one: *hop
+  hop-two: *hop
+  fixture:
+    <<: *python
+    command: [python, -B, -u, /fixture/server.py]
+    volumes: [./fixture.py:/fixture/server.py:ro]
+    ports: [127.0.0.1:18872:8000]
+    networks:
+      default: { aliases: [refreshed.fixture.test] }
+  zashboard:
+    <<: *python
+    command: [python, -B, -m, http.server, "8080", --directory, /ui/dist]
+    volumes: [../../.artifacts/remote-lab/zashboard:/ui:ro]
+    ports: [127.0.0.1:18871:8080]
+
+volumes:
+  panel-data: {}
+  panel-backups: {}

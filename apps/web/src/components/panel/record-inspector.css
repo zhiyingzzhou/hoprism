@@ -1,0 +1,196 @@
+@layer properties, theme, base, components, app, utilities;
+
+@layer app {
+  [data-slot="dialog-content"].record-inspector {
+    --inspector-gutter: 24px;
+    display: flex;
+    flex-direction: column;
+    inset: 0 0 auto auto;
+    translate: none;
+    gap: 0;
+    padding: 0;
+    width: min(448px, 100%);
+    max-width: 100%;
+    height: 100dvh;
+    max-height: 100dvh;
+    margin: 0;
+    overflow: hidden;
+    border-radius: var(--radius-3xl) 0 0 var(--radius-3xl);
+    background: var(--card);
+    color: var(--foreground);
+    box-shadow: var(--shadow-float);
+  }
+  .inspector-bar {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 10px;
+    padding: 20px var(--inspector-gutter) 12px;
+  }
+  .inspector-bar :is(h2, h3) {
+    margin: 0;
+    padding: 0;
+    font-size: 18px;
+    font-weight: 600;
+  }
+  .inspector-bar button {
+    margin-inline-start: auto;
+  }
+  .inspector-views {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-height: 0;
+  }
+  .inspector-tabs {
+    display: inline-flex;
+    flex: none;
+    align-self: start;
+    min-height: 0;
+    margin: 0 var(--inspector-gutter) 12px;
+  }
+  .inspector-panel-frame {
+    flex: 1 1 0;
+  }
+  .inspector-scroll {
+    overscroll-behavior: contain;
+    padding-inline: var(--inspector-gutter);
+    overflow-wrap: anywhere;
+    user-select: text;
+  }
+  .inspector-panel:focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: -2px;
+  }
+
+  .inspector-section {
+    --reader-background: var(--surface);
+    margin-bottom: 20px;
+    padding: 16px;
+    border-radius: var(--radius-2xl);
+    background: var(--surface);
+  }
+
+  .inspector-section > h3 {
+    margin: 0 0 10px;
+    font-size: 14px;
+    font-weight: 600;
+  }
+  .inspector-fields {
+    display: grid;
+    gap: 8px;
+    margin: 0;
+  }
+  .inspector-fields > div {
+    display: grid;
+    grid-template-columns: 5em minmax(0, 1fr);
+    gap: 10px;
+    align-items: baseline;
+  }
+  .inspector-fields dt,
+  .inspector-fields dd {
+    margin: 0;
+    line-height: 1.5;
+  }
+  .inspector-fields dt {
+    color: var(--muted-foreground);
+    font-size: 12px;
+  }
+  .inspector-fields dd {
+    font-size: 13px;
+  }
+
+  .inspector-facts {
+    font-variant-numeric: tabular-nums;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px 16px;
+  }
+  .inspector-facts > div {
+    display: block;
+    min-width: 0;
+  }
+  .inspector-facts dd {
+    margin-top: 2px;
+  }
+
+  .inspector-raw-view {
+    padding-bottom: 16px;
+  }
+  .inspector-reader-head {
+    position: sticky;
+    top: 0;
+    z-index: var(--z-content);
+    background: var(--reader-background, var(--card));
+  }
+  .inspector-raw-tools,
+  .inspector-pager {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding-block: 12px 8px;
+    color: var(--muted-foreground);
+    font-size: 12px;
+    font-weight: 500;
+  }
+  .inspector-raw-tools > div,
+  .inspector-pager > div {
+    display: flex;
+    gap: 2px;
+  }
+  .inspector-pager {
+    padding-block: 4px 8px;
+    font-variant-numeric: tabular-nums;
+  }
+  .inspector-manual-copy {
+    field-sizing: fixed;
+    height: min(24rem, 40dvh);
+    resize: none;
+    white-space: pre;
+    font: 12px / 1.75 var(--font-mono);
+  }
+  .inspector-json {
+    margin: 0;
+    padding: 16px;
+    max-height: none;
+    overflow: visible;
+    border: 0;
+    border-radius: var(--radius-2xl);
+    background: var(--surface);
+    color: var(--foreground);
+    font: 12px / 1.75 var(--font-mono);
+    tab-size: 2;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  .inspector-json code {
+    font: inherit;
+  }
+  .inspector-json-key {
+    color: color-mix(in srgb, var(--primary-text) 64%, var(--foreground));
+  }
+  .inspector-actions {
+    flex: none;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    align-items: center;
+    gap: 8px;
+    padding: 16px var(--inspector-gutter);
+  }
+  .inspector-actions > button {
+    min-width: 84px;
+  }
+
+  @media (max-width: 540px) {
+    [data-slot="dialog-content"].record-inspector {
+      --inspector-gutter: 16px;
+      inset: auto 0 0;
+      width: 100%;
+      height: min(82dvh, 660px);
+      max-height: calc(100dvh - env(safe-area-inset-top));
+      border-radius: var(--radius-3xl) var(--radius-3xl) 0 0;
+      padding-bottom: env(safe-area-inset-bottom);
+    }
+  }
+}

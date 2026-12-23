@@ -1,0 +1,303 @@
+name: Maintainer Release
+
+# Manual release workflow: prepare branch, tag an RC, or promote a validated RC to main.
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: "Release action to run."
+        required: true
+        default: prepare
+        type: choice
+        options:
+          - prepare
+          - rc
+          - promote
+      version:
+        description: "Stable SemVer version without the leading v, for example 0.1.0."
+        required: true
+        type: string
+      rc:
+        description: "RC number for rc/promote, for example 1."
+        required: false
+        type: string
+      base_branch:
+        description: "Integration branch used by prepare."
+        required: true
+        default: main
+        type: string
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+concurrency:
+  group: maintainer-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - name: Resolve inputs
+        id: release-input
+        env:
+          ACTION: ${{ inputs.action }}
+          RAW_VERSION: ${{ inputs.version }}
+          RC: ${{ inputs.rc }}
+          BASE_BRANCH: ${{ inputs.base_branch }}
+        run: |
+          set -euo pipefail
+
+          VERSION="${RAW_VERSION#v}"
+          # Manual inputs accept only stable SemVer; action=rc appends the -rc.N suffix.
+          case "$ACTION" in
+            prepare|rc|promote) ;;
+            *)
+              echo "Unsupported release action: ${ACTION}" >&2
+              exit 1
+              ;;
+          esac
+
+          if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Version must be a stable SemVer value such as 0.1.0." >&2
+            exit 1
+          fi
+
+          if [[ "$ACTION" != "prepare" && ! "$RC" =~ ^[1-9][0-9]*$ ]]; then
+            echo "Action ${ACTION} requires a positive RC number, for example 1." >&2
+            exit 1
+          fi
+
+          RELEASE_BRANCH="release/v${VERSION}"
+          if [[ ! "$BASE_BRANCH" =~ ^[a-zA-Z0-9][a-zA-Z0-9._/-]*$ ]] || ! git check-ref-format "refs/heads/$BASE_BRANCH"; then
+            echo "Invalid base branch" >&2
+            exit 1
+          fi
+
+          {
+            echo "version=${VERSION}"
+            echo "release_branch=${RELEASE_BRANCH}"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Validate release bot configuration
+        env:
+          RELEASE_APP_CLIENT_ID: ${{ vars.HOPRISM_RELEASE_APP_CLIENT_ID }}
+          RELEASE_APP_PRIVATE_KEY: ${{ secrets.HOPRISM_RELEASE_APP_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+
+          # A dedicated GitHub App token is required so pushed tags trigger downstream release workflows.
+          if [[ -z "$RELEASE_APP_CLIENT_ID" || -z "$RELEASE_APP_PRIVATE_KEY" ]]; then
+            echo "Maintainer Release requires a dedicated GitHub App token." >&2
+            echo "Set repository variable HOPRISM_RELEASE_APP_CLIENT_ID and repository secret HOPRISM_RELEASE_APP_PRIVATE_KEY." >&2
+            echo "The release bot app needs Contents: write and Pull requests: write on this repository." >&2
+            exit 1
+          fi
+
+      - name: Check release branch
+        id: branch
+        env:
+          ACTION: ${{ inputs.action }}
+          BASE_BRANCH: ${{ inputs.base_branch }}
+          RELEASE_BOT_TOKEN: ${{ github.token }}
+          RELEASE_BRANCH: ${{ steps.release-input.outputs.release_branch }}
+        run: |
+          set -euo pipefail
+
+          auth=$(printf 'x-access-token:%s' "$RELEASE_BOT_TOKEN" | base64 -w 0)
+          echo "::add-mask::$auth"
+          export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader
+          export GIT_CONFIG_VALUE_0="Authorization: Basic $auth"
+          REPO_URL="https://github.com/${GITHUB_REPOSITORY}.git"
+          if git ls-remote --exit-code --heads "$REPO_URL" "refs/heads/$RELEASE_BRANCH" >/dev/null; then
+            ref="$RELEASE_BRANCH"
+          else
+            status=$?
+            if [[ "$status" != 2 ]]; then exit "$status"; fi
+            if [[ "$ACTION" != prepare ]]; then
+              echo "Run prepare to create $RELEASE_BRANCH first." >&2
+              exit 1
+            fi
+            ref="$BASE_BRANCH"
+          fi
+          echo "checkout_ref=refs/heads/$ref" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ steps.branch.outputs.checkout_ref }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "24"
+
+      - name: Validate release inputs and CI before issuing the release token
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.release-input.outputs.version }}
+          RC: ${{ inputs.rc }}
+          ACTION: ${{ inputs.action }}
+        run: |
+          set -euo pipefail
+          node tools/release.mjs validate-notes "$VERSION"
+          if [[ "$ACTION" == prepare ]]; then
+            node tools/release.mjs validate-next-version "$VERSION"
+            exit 0
+          fi
+          node tools/release.mjs validate-package-versions "$VERSION"
+          HEAD_SHA=$(git rev-parse HEAD)
+          tag="v${VERSION}-rc.${RC}"
+          if [[ "$ACTION" == promote ]]; then
+            if [[ $(git rev-parse "${tag}^{commit}") != "$HEAD_SHA" ]]; then
+              echo "${tag} must point at the release branch HEAD ${HEAD_SHA}." >&2
+              exit 1
+            fi
+            gh release view "$tag" --json isDraft,isPrerelease --jq '.isDraft == false and .isPrerelease' | grep -qx true
+            gh run list --workflow release-publish.yml --event push --commit "$HEAD_SHA" --limit 100 --json headBranch,conclusion,databaseId \
+              | jq -e --arg tag "$tag" 'map(select(.headBranch == $tag)) | max_by(.databaseId).conclusion == "success"'
+          elif git show-ref --verify --quiet "refs/tags/$tag"; then
+            echo "Tag $tag already exists. Use the next RC number." >&2
+            exit 1
+          fi
+          deadline=$((SECONDS + 9600))
+          for workflow in ci.yml security-scan.yml; do
+            node tools/release.mjs verify-ci --repository "$GITHUB_REPOSITORY" --commit "$HEAD_SHA" --workflow "$workflow" --wait-seconds "$((deadline - SECONDS))"
+          done
+
+      - name: Create release bot token
+        id: release-bot
+        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
+        with:
+          client-id: ${{ vars.HOPRISM_RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.HOPRISM_RELEASE_APP_PRIVATE_KEY }}
+          permission-contents: ${{ inputs.action == 'promote' && 'read' || 'write' }}
+          permission-pull-requests: ${{ inputs.action == 'promote' && 'write' || '' }}
+
+      - name: Prepare release branch
+        if: ${{ inputs.action == 'prepare' }}
+        env:
+          RELEASE_BOT_TOKEN: ${{ steps.release-bot.outputs.token }}
+          VERSION: ${{ steps.release-input.outputs.version }}
+          RELEASE_BRANCH: ${{ steps.release-input.outputs.release_branch }}
+        run: |
+          set -euo pipefail
+
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          auth=$(printf 'x-access-token:%s' "$RELEASE_BOT_TOKEN" | base64 -w 0)
+          echo "::add-mask::$auth"
+          export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader
+          export GIT_CONFIG_VALUE_0="Authorization: Basic $auth"
+
+          git checkout -B "$RELEASE_BRANCH"
+          node tools/release.mjs sync-version "$VERSION"
+          if ! git diff --quiet; then
+            git add package.json docs/README.md README.md README.zh-CN.md Dockerfile \
+              apps/api/cmd/hoprism-init/main.go apps/api/internal/sysinfo/sysinfo.go \
+              packages/api-contract/openapi.yaml
+            git commit -m "chore: prepare release v${VERSION}"
+          fi
+
+          git push origin "HEAD:${RELEASE_BRANCH}"
+          echo "Release branch ready: ${RELEASE_BRANCH}"
+
+      - name: Publish release candidate tag
+        if: ${{ inputs.action == 'rc' }}
+        env:
+          RELEASE_BRANCH: ${{ steps.release-input.outputs.release_branch }}
+          RELEASE_BOT_TOKEN: ${{ steps.release-bot.outputs.token }}
+          VERSION: ${{ steps.release-input.outputs.version }}
+          RC: ${{ inputs.rc }}
+        run: |
+          set -euo pipefail
+
+          RC_VERSION="$(node tools/release.mjs validate-version "${VERSION}-rc.${RC}")"
+          TAG="v${RC_VERSION}"
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          auth=$(printf 'x-access-token:%s' "$RELEASE_BOT_TOKEN" | base64 -w 0)
+          echo "::add-mask::$auth"
+          export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader
+          export GIT_CONFIG_VALUE_0="Authorization: Basic $auth"
+
+          if git ls-remote --exit-code --tags origin "refs/tags/${TAG}" > /dev/null; then
+            echo "Tag ${TAG} already exists. Delete it intentionally or use the next RC number." >&2
+            exit 1
+          else
+            status=$?
+            if [[ "$status" != 2 ]]; then exit "$status"; fi
+          fi
+          if [[ $(git ls-remote --exit-code --heads origin "refs/heads/$RELEASE_BRANCH" | cut -f1) != "$(git rev-parse HEAD)" ]]; then
+            echo "Release branch $RELEASE_BRANCH moved after validation. Retry with its current HEAD." >&2
+            exit 1
+          fi
+
+          # Push RC tag via release bot token so tag-triggered Release Publish executes.
+          git tag -a "${TAG}" -m "Hoprism ${TAG}"
+          git push origin "${TAG}"
+          echo "Release candidate tag published: ${TAG}"
+
+      - name: Promote release branch
+        if: ${{ inputs.action == 'promote' }}
+        env:
+          GH_TOKEN: ${{ steps.release-bot.outputs.token }}
+          VERSION: ${{ steps.release-input.outputs.version }}
+          RELEASE_BRANCH: ${{ steps.release-input.outputs.release_branch }}
+          RC: ${{ inputs.rc }}
+        run: |
+          set -euo pipefail
+
+          RC_VERSION="$(node tools/release.mjs validate-version "${VERSION}-rc.${RC}")"
+          RC_TAG="v${RC_VERSION}"
+          PR_TITLE="release: v${VERSION}"
+          BODY_FILE="$(mktemp)"
+          trap 'rm -f "$BODY_FILE"' EXIT
+
+          auth=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w 0)
+          echo "::add-mask::$auth"
+          export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader
+          export GIT_CONFIG_VALUE_0="Authorization: Basic $auth"
+          git fetch origin "+refs/tags/${RC_TAG}:refs/tags/${RC_TAG}" \
+            "+refs/heads/${RELEASE_BRANCH}:refs/remotes/origin/${RELEASE_BRANCH}" \
+            "+refs/heads/main:refs/remotes/origin/main"
+          RC_SHA="$(git rev-parse "${RC_TAG}^{commit}")"
+          BRANCH_SHA="$(git rev-parse "origin/${RELEASE_BRANCH}^{commit}")"
+          if [[ "$RC_SHA" != "$BRANCH_SHA" ]] || [[ "$BRANCH_SHA" != "$(git rev-parse HEAD)" ]]; then
+            echo "Inconsistent revisions for ${RC_TAG} (${RC_SHA}), ${RELEASE_BRANCH} (${BRANCH_SHA}) and HEAD ($(git rev-parse HEAD)). Tag a new RC before promoting." >&2
+            exit 1
+          fi
+
+          if git merge-base --is-ancestor "$RC_SHA" origin/main; then
+            echo "main already contains ${RC_TAG} (${RC_SHA}). No promotion PR is needed."
+            exit 0
+          else
+            status=$?
+            if [[ "$status" != 1 ]]; then exit "$status"; fi
+          fi
+
+          node tools/release.mjs promote-body --version "$VERSION" --rc "$RC" --branch "$RELEASE_BRANCH" > "$BODY_FILE"
+
+          # Open the promotion PR only after the RC tag exists.
+          PR_URL="$(gh pr list --base main --head "${RELEASE_BRANCH}" --state open --json url --jq '.[0].url // ""')"
+          if [[ -n "$PR_URL" ]]; then
+            gh pr edit "$PR_URL" --title "$PR_TITLE" --body-file "$BODY_FILE"
+          else
+            PR_URL="$(gh pr create --base main --head "${RELEASE_BRANCH}" --title "$PR_TITLE" --body-file "$BODY_FILE")"
+          fi
+
+          if [[ -z "$PR_URL" ]]; then
+            echo "Release pull request was not created or found." >&2
+            exit 1
+          fi
+
+          echo "Release pull request: ${PR_URL}"

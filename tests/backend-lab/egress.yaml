@@ -1,0 +1,4 @@
+mixed-port: 1080
+allow-lan: true
+mode: direct
+ipv6: false

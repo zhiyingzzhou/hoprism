@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 36 36" fill="none">
+  <defs>
+    <linearGradient id="bg-connections" x1="0" y1="0" x2="36" y2="36" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#0ea5e9"/>
+      <stop offset="1" stop-color="#0284c7"/>
+    </linearGradient>
+  </defs>
+  <rect width="36" height="36" rx="10" fill="url(#bg-connections)"/>
+  <circle cx="18" cy="18" r="8.8" stroke="#ffffff" stroke-width="2.2"/>
+  <path d="M9.4 18h17.2" stroke="#ffffff" stroke-width="2.2" stroke-linecap="round"/>
+  <ellipse cx="18" cy="18" rx="4.2" ry="8.8" stroke="#ffffff" stroke-width="2.2"/>
+</svg>

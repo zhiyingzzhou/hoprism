@@ -1,0 +1,72 @@
+Hoprism
+Copyright (C) 2026 Hoprism Contributors
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, version 3 of the License only.
+
+For third-party components, upstream attributions, and font/map data notices,
+see THIRD-PARTY.md and LICENSE in the distribution. The source tree stores
+these notices in docs/THIRD-PARTY.md.
+
+go.yaml.in/yaml/v3
+Copyright 2011-2016 Canonical Ltd.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+
+wazero
+Copyright 2020-2023 wazero authors
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+
+oapi-codegen/runtime (github.com/oapi-codegen/runtime)
+Copyright 2019 DeepMap, Inc. and oapi-codegen contributors
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+
+qjs (github.com/fastschema/qjs / trantuthien/qjs)
+Copyright (c) 2023 FastSchema Authors
+
+QuickJS JavaScript Engine
+Copyright (c) 2017-2021 Fabrice Bellard
+Copyright (c) 2017-2021 Charlie Gordon
+Licensed under the MIT License.
+
+Twemoji (embedded via twemoji-colr-font)
+Copyright 2018 Twitter, Inc and other contributors
+Graphics licensed under CC-BY-4.0 (https://creativecommons.org/licenses/by/4.0/).
+Font packaging (twemoji-colr-font) licensed under the SIL Open Font License 1.1.
+
+GeoIP Country Range Dataset
+Derived from NRO Extended Delegated Statistics via @ip-location-db/geo-whois-asn-country
+NRO data is attributed under CC-BY-4.0 (https://www.nro.net/).

@@ -1,0 +1,29 @@
+---
+config:
+  theme: neutral
+  fontFamily: "system-ui, sans-serif"
+  htmlLabels: false
+  themeCSS: ".edgeLabel rect { opacity: 1 !important; }"
+  flowchart:
+    nodeSpacing: 30
+    rankSpacing: 42
+---
+flowchart TB
+    accTitle: Hoprism 部署拓扑
+    accDescr: 浏览器连接面板，数据库和完整快照分别保存在两个挂载中。面板通过 API 管理远端实例，不挂载其启动文件。代理流量直接经过内核。
+    browser["浏览器 / PWA"] <-->|"页面、REST、WebSocket"| api["Hoprism 面板容器 · Go 与 React"]
+    browser -.-> proxy["用户反向代理（可选）"] -.-> api
+    api <-->|"实例订阅库和历史"| db[("/data · SQLite")]
+    api <-->|"一致性快照 / 恢复"| backups[("/backups · 独立目录")]
+    config[("用户的启动 YAML")] -->|"启动时读取"| primary["Mihomo A"]
+    api <-->|"REST、WebSocket"| primary
+    api <-->|"REST、WebSocket"| other["Mihomo B / 其他控制器"]
+    api <-->|"REST、日志和事件 SSE"| dae["dae 原生控制器"]
+    client["使用代理的客户端"] ==>|"代理流量"| primary
+    primary ==>|"按规则路由"| exitNode["目标服务"]
+    classDef entry fill:#f2f6fb,stroke:#52677d,color:#162b40
+    classDef service fill:#e4f2ee,stroke:#3e7264,color:#153e32
+    classDef storage fill:#fff5df,stroke:#92753e,color:#46371d
+    class browser,client,exitNode entry
+    class proxy,api,primary,other,dae service
+    class db,config,backups storage

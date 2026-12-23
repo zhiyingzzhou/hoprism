@@ -1,0 +1,4 @@
+node {
+    lab-socks: 'socks5://egress:1080'
+    lab-http: 'http://egress:1080'
+}

@@ -1,0 +1,38 @@
+@layer components {
+  .loading-skeleton {
+    min-width: 0;
+  }
+  .skeleton-block {
+    display: block;
+    max-width: 100%;
+    border-radius: var(--radius-sm);
+  }
+  .skeleton-block:empty {
+    height: 1.2em;
+  }
+  .skeleton-block[data-shape="circle"] {
+    border-radius: var(--radius-pill);
+    aspect-ratio: 1;
+  }
+  .skeleton-block[data-shape] {
+    background-color: color-mix(in srgb, var(--muted-foreground) 15%, var(--card));
+  }
+  .loading-skeleton[data-default-shape][data-loading-kind="inline"] {
+    display: inline-flex;
+    width: min(8ch, 100%);
+    vertical-align: middle;
+  }
+  .loading-skeleton[data-default-shape][data-loading-kind="inline"] > .skeleton-block {
+    width: 100%;
+  }
+}
+
+@layer app {
+  .loading-skeleton :is(.setting-glyph, .surface-inset),
+  :is([data-slot="panel-symbol"], [data-slot="tag"]):has(
+    > :is(.skeleton-block, .loading-skeleton)
+  ) {
+    color: var(--muted-foreground);
+    background: var(--surface);
+  }
+}

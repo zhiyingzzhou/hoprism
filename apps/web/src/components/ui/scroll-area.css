@@ -1,0 +1,91 @@
+@layer properties, theme, base, components, app, utilities;
+
+@layer components {
+  :where([data-slot="scroll-area"]) {
+    position: relative;
+    min-width: 0;
+    min-height: 0;
+    overflow: hidden;
+  }
+  :where([data-slot="scroll-area-viewport"]) {
+    width: 100%;
+    height: 100%;
+    border-radius: inherit;
+  }
+  :where([data-slot="scroll-area-viewport"]):focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: -2px;
+  }
+  /* Content layout defaults yield to a consumer's flex/grid utilities. */
+  :where([data-slot="scroll-area-content"]) {
+    display: flow-root;
+  }
+  :where(
+    [data-slot="scroll-area"]:not([data-axis="vertical"])
+      > [data-slot="scroll-area-viewport"]
+      > [data-slot="scroll-area-content"]
+  ) {
+    display: table;
+  }
+}
+
+@layer app {
+  [data-slot="scroll-area-scrollbar"] {
+    display: flex;
+    z-index: var(--z-scrollbar);
+    padding: 2px;
+    touch-action: none;
+    user-select: none;
+  }
+  [data-slot="scroll-area-scrollbar"][data-orientation="vertical"] {
+    width: 12px;
+  }
+  [data-slot="scroll-area-scrollbar"][data-orientation="horizontal"] {
+    height: 12px;
+    flex-direction: column;
+  }
+  [data-slot="scroll-area-thumb"] {
+    position: relative;
+    flex: 1;
+    border: 1px solid transparent;
+    border-radius: var(--radius-pill);
+    background: var(--scroll-thumb) padding-box;
+    transition: background-color var(--duration-fast) ease;
+  }
+  [data-slot="scroll-area-scrollbar"]:hover > [data-slot="scroll-area-thumb"],
+  [data-slot="scroll-area"]:where(:focus-within)
+    > [data-slot="scroll-area-scrollbar"]
+    > [data-slot="scroll-area-thumb"] {
+    background-color: var(--scroll-thumb-hover);
+  }
+  [data-slot="scroll-area-scrollbar"]:active > [data-slot="scroll-area-thumb"] {
+    background-color: var(--foreground);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    [data-slot="scroll-area-thumb"] {
+      transition: none;
+    }
+  }
+  @media (forced-colors: active) {
+    [data-slot="scroll-area-scrollbar"] {
+      --scroll-thumb: ButtonText;
+      --scroll-thumb-hover: Highlight;
+      --foreground: Highlight;
+    }
+    [data-slot="scroll-area-thumb"] {
+      forced-color-adjust: none;
+      border-color: Canvas;
+    }
+  }
+  .form-dialog-scroll {
+    flex: 1 1 auto;
+    min-height: 0;
+    display: grid;
+    grid-template-rows: minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .form-dialog-scroll > [data-slot="scroll-area-viewport"] {
+    height: auto;
+    min-height: 0;
+  }
+}

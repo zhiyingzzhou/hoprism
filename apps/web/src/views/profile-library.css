@@ -1,0 +1,170 @@
+@layer properties, theme, base, components, app, utilities;
+
+@layer app {
+  .profiles-page {
+    user-select: none;
+  }
+  .profiles-page > :not(.profile-library-area) {
+    flex-shrink: 0;
+  }
+  .profiles-page .page-toolbar {
+    gap: 4px;
+  }
+  .profile-import-row {
+    margin: 8px var(--page-gutter) 0;
+  }
+  .profile-library-note {
+    display: flex;
+    min-height: 24px;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 4px 8px;
+    margin: var(--page-grid-gap) var(--page-gutter) 0;
+    color: var(--muted-foreground);
+    font-size: 12px;
+    line-height: 1.5;
+  }
+  .profile-library-area {
+    --profile-library-scroll-inset: 4px;
+    flex: 1;
+    margin-block-start: calc(var(--page-grid-gap) - var(--profile-library-scroll-inset));
+  }
+  .profile-library {
+    container: card-list / inline-size;
+    padding: var(--profile-library-scroll-inset) var(--page-gutter) 24px;
+  }
+  .profile-library-content {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--page-grid-gap);
+  }
+  .profile-enhancements {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--page-grid-gap);
+  }
+  @container card-list (min-width: 40rem) {
+    .profile-enhancements {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+  .profile-title-action {
+    display: block;
+    width: 100%;
+    overflow: hidden;
+    text-align: left;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  [data-slot="status-card"].profile-card {
+    container: subscription / inline-size;
+  }
+  @container subscription (max-width: 18rem) {
+    .profile-card > header {
+      column-gap: 8px;
+    }
+    .profile-actions {
+      margin-inline-end: -8px;
+    }
+    .profile-kind-suffix {
+      display: none;
+    }
+  }
+  .profile-grip {
+    display: grid;
+    width: 24px;
+    height: 24px;
+    flex: none;
+    place-items: center;
+    margin: -5px;
+    border-radius: var(--radius-xs);
+    cursor: grab;
+    touch-action: none;
+  }
+  .profile-grip:active {
+    cursor: grabbing;
+  }
+  .profile-timestamp {
+    min-width: 0;
+    padding-block: 3px;
+    margin-block: -3px;
+    text-underline-offset: 2px;
+  }
+  .profile-timestamp:hover {
+    text-decoration: underline;
+  }
+  .enhancement-card {
+    container: enhancement / inline-size;
+    min-width: 0;
+  }
+  .enhancement-layout {
+    display: grid;
+    grid-template: "icon name tag actions" auto / 44px minmax(0, 1fr) auto auto;
+    align-items: center;
+    gap: 16px;
+  }
+  .enhancement-card .enhancement-glyph {
+    grid-area: icon;
+    display: grid;
+    width: 44px;
+    height: 44px;
+    place-items: center;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-pill);
+    color: var(--highlight-text);
+    background: var(--surface);
+  }
+  .enhancement-name {
+    grid-area: name;
+    min-width: 0;
+  }
+  .enhancement-name h2 {
+    display: flex;
+    align-items: center;
+    min-height: 24px;
+    font-size: 14px;
+  }
+  .enhancement-name small {
+    display: block;
+    color: var(--muted-foreground);
+    font-size: 12px;
+    line-height: 16px;
+  }
+  .enhancement-tag {
+    grid-area: tag;
+    display: flex;
+  }
+  .enhancement-actions {
+    grid-area: actions;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+  @container enhancement (max-width: 21rem) {
+    .enhancement-layout {
+      grid-template: "icon name actions" auto "icon tag actions" auto / 44px minmax(0, 1fr) auto;
+      gap: 4px 8px;
+    }
+    .enhancement-name .profile-title-action {
+      white-space: normal;
+      overflow-wrap: anywhere;
+    }
+  }
+  .profile-route-tools,
+  .profile-card-placeholders,
+  .profile-route-enhancements {
+    pointer-events: none;
+  }
+  .profile-route-tools > span {
+    display: block;
+    width: 16px;
+    height: 16px;
+    margin: 8px;
+  }
+  :root[data-skin="classic"] {
+    .enhancement-card .enhancement-glyph:not(.skeleton-block) {
+      color: var(--accent-foreground);
+      background: var(--accent);
+    }
+  }
+}

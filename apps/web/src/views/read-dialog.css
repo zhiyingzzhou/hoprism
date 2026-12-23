@@ -1,0 +1,133 @@
+@layer properties, theme, base, components, app, utilities;
+
+@layer app {
+  .document-sheet .document-tools {
+    display: flex;
+    gap: 2px;
+    margin-right: auto;
+  }
+  .document-sheet .document-tools svg {
+    width: 15px;
+    height: 15px;
+  }
+  .code-surface {
+    border-radius: var(--radius-xl);
+    overflow: hidden;
+    flex: 1 1 0;
+    position: relative;
+    min-height: 120px;
+  }
+  .monaco-editor .monaco-scrollable-element > .scrollbar > .slider {
+    --vscode-scrollbarSlider-background: var(--scroll-thumb);
+    --vscode-scrollbarSlider-hoverBackground: var(--scroll-thumb-hover);
+    --vscode-scrollbarSlider-activeBackground: var(--foreground);
+    border-radius: var(--radius-pill);
+  }
+  .editor-skeleton {
+    display: flex;
+    position: relative;
+    min-height: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: var(--card);
+  }
+  .code-surface > section,
+  .code-surface > .editor-skeleton {
+    position: absolute;
+    inset: 0;
+  }
+  .code-surface.sequence-code-surface {
+    min-height: 140px;
+  }
+  .editor-placeholder-gutter {
+    flex: 0 0 clamp(25px, 5vw, 62px);
+    border-inline-end: 1px solid var(--border);
+    background: color-mix(in srgb, var(--muted-foreground) 5%, var(--card));
+  }
+  .editor-placeholder-lines {
+    flex: 1;
+    min-width: 0;
+    display: grid;
+    gap: 11px;
+    align-content: start;
+    padding: 28px 12px 12px;
+  }
+  .editor-placeholder-lines > .skeleton-block {
+    height: 12px;
+  }
+  .document-placeholder-tools {
+    display: flex;
+    gap: 2px;
+    margin-right: auto;
+    align-items: center;
+  }
+  .document-placeholder-tools .skeleton-block {
+    width: 16px;
+    height: 16px;
+    margin: 8px;
+  }
+  @media (pointer: coarse) {
+    .document-placeholder-tools .skeleton-block {
+      width: 28px;
+      height: 28px;
+    }
+  }
+  .document-placeholder-save.skeleton-block,
+  .document-placeholder-reset.skeleton-block {
+    height: 36px;
+    width: 64px;
+  }
+  .document-placeholder-reset.skeleton-block {
+    width: 136px;
+  }
+  .profile-form {
+    display: grid;
+    gap: var(--form-gap);
+    padding-block-start: 4px;
+  }
+  .profile-option-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--field-gap);
+    min-height: 32px;
+  }
+  .profile-switch-placeholder {
+    color: var(--muted-foreground);
+    padding-block: 4px;
+  }
+  .profile-switch-placeholder .skeleton-block {
+    width: 36px;
+    height: 20px;
+    border-radius: var(--radius-pill);
+  }
+  .sequence-action-placeholder.skeleton-block,
+  .sequence-filter-placeholder.skeleton-block {
+    flex: none;
+    width: 100%;
+    height: 36px;
+    border-radius: var(--radius);
+    pointer-events: none;
+  }
+  .sequence-filter-placeholder.skeleton-block {
+    height: 40px;
+  }
+  .qr-placeholder {
+    width: min(288px, calc(100vw - 100px));
+    padding: 16px;
+  }
+  .qr-placeholder > .skeleton-block {
+    width: 100%;
+    height: auto;
+    aspect-ratio: 1;
+  }
+  @media (max-width: 767.98px), (max-height: 580px) {
+    .document-placeholder-save.skeleton-block {
+      width: 52px;
+    }
+    .document-placeholder-reset.skeleton-block {
+      width: 120px;
+    }
+  }
+}

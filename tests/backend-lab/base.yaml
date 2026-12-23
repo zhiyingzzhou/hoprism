@@ -1,0 +1,51 @@
+name: hoprism-backend-lab
+
+x-service: &service
+  restart: unless-stopped
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  tmpfs: [/tmp]
+
+x-mihomo: &mihomo
+  <<: *service
+  image: metacubex/mihomo:v1.19.33@sha256:9211361a3ed85305383288d38c05e85862d6d5a590c10007c37fc059cca82e9c
+
+services:
+  panel:
+    <<: *service
+    image: hoprism-backend-lab:panel
+    pull_policy: never
+    build: ../..
+    ports: ["127.0.0.1:18874:9280"]
+    volumes: [panel-data:/data, panel-backups:/backups]
+    healthcheck:
+      test: [CMD, /usr/local/bin/hoprism, healthcheck]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+  origin:
+    <<: *service
+    image: python:3.13-alpine@sha256:9ef1a599f863231c3d91e941389bfdc4a2d6070557243d54df1a4e57015b960e
+    command: [python, -B, -u, /lab/fixture.py]
+    volumes: [../remote-lab/fixture.py:/lab/fixture.py:ro]
+    ports: ["127.0.0.1:18875:8000"]
+  egress:
+    <<: *mihomo
+    command: [-d, /tmp, -f, /lab/egress.yaml]
+    volumes: [./egress.yaml:/lab/egress.yaml:ro]
+  mihomo:
+    <<: *mihomo
+    command: [-d, /root/.config/mihomo, -f, /lab/config.yaml]
+    volumes:
+      - ./mihomo/.data/config.yaml:/lab/config.yaml:ro
+      - mihomo-data:/root/.config/mihomo
+    ports: ["127.0.0.1:19401:9090", "127.0.0.1:19901:7890"]
+
+volumes:
+  panel-data: {}
+  panel-backups: {}
+  mihomo-data: {}
+
+networks:
+  default: { external: true, name: hoprism-backend-lab }

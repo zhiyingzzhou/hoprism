@@ -1,0 +1,31 @@
+name: hoprism
+services:
+  api:
+    container_name: hoprism
+    build: .
+    ports: ["${HOPRISM_BIND:-0.0.0.0}:${HOPRISM_PORT:-9280}:9280"]
+    environment:
+      HOPRISM_PUBLIC_ORIGIN: ${HOPRISM_PUBLIC_ORIGIN:-}
+      HOPRISM_AUTH_TRUSTED_PROXY_CIDRS: ${HOPRISM_AUTH_TRUSTED_PROXY_CIDRS:-}
+      HOPRISM_SUPERVISED: "true"
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    volumes:
+      - ${HOPRISM_PANEL_DATA:-hoprism-data}:/data
+      - ${HOPRISM_PANEL_BACKUPS:-hoprism-backups}:/backups
+    networks: [frontend]
+    restart: unless-stopped
+    read_only: true
+    tmpfs: ["/tmp:size=64m,noexec,nosuid,nodev"]
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+    healthcheck:
+      test: [CMD, /usr/local/bin/hoprism, healthcheck]
+      interval: 15s
+      timeout: 3s
+      start_period: 5s
+      retries: 3
+volumes:
+  hoprism-backups:
+  hoprism-data:
+networks:
+  frontend: {}

@@ -1,0 +1,19 @@
+services:
+  smart:
+    image: ghcr.io/vernesong/mihomo:Alpha@sha256:d7173fbd8864b7477f371a3d30e8e1bb8a86abc6e6ea88091a1d575e3ac755cc
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    tmpfs: [/tmp]
+    command: [-d, /root/.config/mihomo, -f, /lab/config.yaml]
+    volumes:
+      - ./.data/config.yaml:/lab/config.yaml:ro
+      - smart-data:/root/.config/mihomo
+    ports: ["127.0.0.1:19404:9090", "127.0.0.1:19904:7890"]
+
+volumes:
+  smart-data: {}
+
+networks:
+  default: { external: true, name: hoprism-backend-lab }

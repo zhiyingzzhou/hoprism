@@ -1,0 +1,34 @@
+---
+config:
+  theme: neutral
+  fontFamily: "system-ui, sans-serif"
+  sequence:
+    mirrorActors: false
+    fontSize: 20
+    diagramMarginX: 12
+    actorMargin: 30
+    messageMargin: 20
+---
+sequenceDiagram
+    accTitle: 当前实例的远程发布
+    accDescr: 编辑只修改实例订阅库。用户明确应用后，面板通过控制 API 向目标实例发送完整 YAML，再验证并记录结果，不覆盖内核启动文件。
+    participant UI as 网页
+    participant API as Hoprism
+    participant DB as 面板数据库
+    participant Core as 所选 Mihomo
+    UI->>API: 导入或编辑订阅
+    API->>DB: 保存当前实例的草稿
+    UI->>API: 明确应用配置或代理链
+    API->>Core: 读取实际配置、策略组和规则
+    API->>DB: 核对基线和版本，记录发送意图
+    API->>Core: PUT /configs 提交 YAML payload
+    alt 加载并通过回读
+        API->>Core: 设置并复核目标组；保留兼容的原选择
+        API->>DB: 事务保存发布记录、已确认配置和选择
+        API-->>UI: 已生效
+    else 明确拒绝
+        API-->>UI: 显示拒绝，不提交候选版本
+    else 断线或回读不能确认
+        API-->>UI: 状态未知；不自动重试或回写旧配置
+    end
+    Note over API,Core: 从未读写内核配置目录；持久化到启动文件由管理员导出后完成

@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <title>Hoprism</title>
+  <defs>
+    <linearGradient id="mint" x1="0" y1=".55" x2="1" y2="0">
+      <stop stop-color="#0d9488"/>
+      <stop offset=".6" stop-color="#14b8a6"/>
+      <stop offset="1" stop-color="#2dd4bf"/>
+    </linearGradient>
+    <linearGradient id="jade" x1="0" y1="0" x2=".6" y2="1">
+      <stop stop-color="#0a7368"/>
+      <stop offset=".6" stop-color="#0d9488"/>
+      <stop offset="1" stop-color="#14b8a6"/>
+    </linearGradient>
+    <linearGradient id="sky" x1="1" y1="0" x2="0" y2=".8">
+      <stop stop-color="#1d6fe8"/>
+      <stop offset=".6" stop-color="#38bdf8"/>
+      <stop offset="1" stop-color="#0284c7"/>
+    </linearGradient>
+    <linearGradient id="azure" x1="0" y1=".15" x2=".6" y2="1">
+      <stop stop-color="#1d6fe8"/>
+      <stop offset=".55" stop-color="#1553b8"/>
+      <stop offset="1" stop-color="#0ea5e9"/>
+    </linearGradient>
+    <linearGradient id="indigo" x1="0" y1=".7" x2=".92" y2=".25">
+      <stop stop-color="#1d4ed8"/>
+      <stop offset=".6" stop-color="#2563eb"/>
+      <stop offset="1" stop-color="#3b82f6"/>
+    </linearGradient>
+    <linearGradient id="cobalt" x1=".35" y1="0" x2=".55" y2="1">
+      <stop stop-color="#60a5fa"/>
+      <stop offset=".45" stop-color="#3b82f6"/>
+      <stop offset="1" stop-color="#1d4ed8"/>
+    </linearGradient>
+    <clipPath id="wing">
+      <path d="M34 344V167Q34 131 67 111L228 15Q246 5 246 25V161Q246 173 236 179L191 205Q182 210 182 221V267Q182 277 173 282L52 353Q34 362 34 344Z"/>
+    </clipPath>
+    <clipPath id="base">
+      <path d="M60 372L177 305Q187 299 197 305L246 334Q256 340 266 334L315 305Q325 299 335 305L452 372Q462 379 452 386L277 494Q256 506 235 494L60 386Q50 379 60 372Z"/>
+    </clipPath>
+  </defs>
+  <g transform="translate(256 256) scale(0.86) translate(-256 -256)">
+    <g clip-path="url(#wing)">
+      <path fill="url(#jade)" d="M24 0H252V368H24Z"/>
+      <path fill="url(#mint)" d="M24 344C34 191 246 226 246 37V0H24Z"/>
+    </g>
+    <g transform="translate(512 0) scale(-1 1)" clip-path="url(#wing)">
+      <path fill="url(#azure)" d="M24 0H252V368H24Z"/>
+      <path fill="url(#sky)" d="M24 344C34 199 246 231 246 66V0H24Z"/>
+    </g>
+    <g clip-path="url(#base)">
+      <path fill="url(#indigo)" d="M40 290H472V510H40Z"/>
+      <path fill="url(#cobalt)" d="M40 372C199 284 292 479 472 386V510H40Z"/>
+    </g>
+  </g>
+</svg>

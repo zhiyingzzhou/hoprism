@@ -1,0 +1,7 @@
+name: hoprism-backend-lab
+include:
+  - base.yaml
+  - dae/compose.yaml
+  - honk/compose.yaml
+  - smart/compose.yaml
+  - refind/compose.yaml

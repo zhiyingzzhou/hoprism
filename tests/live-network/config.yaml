@@ -1,0 +1,16 @@
+mixed-port: 17910
+allow-lan: false
+external-controller: 127.0.0.1:19090
+secret: __FIXTURE_SECRET__
+mode: rule
+log-level: info
+tun:
+  enable: false
+geodata-mode: true
+geodata-loader: standard
+geo-auto-update: false
+rules:
+  - SRC-IP-CIDR,127.8.21.3/32,DIRECT
+  - SRC-GEOIP,CN,PASS
+  - GEOIP,JP,DIRECT,no-resolve
+  - MATCH,DIRECT

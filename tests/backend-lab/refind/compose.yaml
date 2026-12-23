@@ -1,0 +1,21 @@
+services:
+  refind:
+    build: .
+    image: hoprism-backend-lab:refind-1.14.7
+    pull_policy: never
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    tmpfs: [/tmp]
+    command: [run, -D, /data, -c, /lab/config.json]
+    volumes:
+      - ./.data/config.json:/lab/config.json:ro
+      - refind-data:/data
+    ports: ["127.0.0.1:19405:9090", "127.0.0.1:19905:7890"]
+
+volumes:
+  refind-data: {}
+
+networks:
+  default: { external: true, name: hoprism-backend-lab }

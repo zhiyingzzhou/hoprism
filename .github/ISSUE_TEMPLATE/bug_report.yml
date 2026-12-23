@@ -1,0 +1,52 @@
+name: Bug Report
+description: Report reproducible unexpected behavior in Hoprism
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: textarea
+    id: summary
+    attributes:
+      label: Description
+      description: Clear summary of what happened vs. what you expected.
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to Reproduce
+      placeholder: |
+        1. Configure controller / open '...'
+        2. Run action '...'
+        3. Observe error '...'
+    validations:
+      required: true
+  - type: dropdown
+    id: backend
+    attributes:
+      label: Controller Kind
+      options:
+        - Mihomo
+        - Mihomo Smart
+        - Honk
+        - reF1nd
+        - dae
+        - Other / Panel Only
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: Deployment method (Docker Compose, binary + Vite, reverse proxy), browser, OS, and controller version.
+      placeholder: |
+        - Hoprism commit/image:
+        - Controller version:
+        - Browser / OS:
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant Logs or Diagnostics
+      description: Redact secrets, subscription tokens, and private IP/hostnames before posting.
+      render: text

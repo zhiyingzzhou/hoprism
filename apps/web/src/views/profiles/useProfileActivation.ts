@@ -1,0 +1,181 @@
+import { useEffect, useRef, useState } from "react";
+import { useI18n } from "@/i18n";
+import { ApiError, type Backend, type Models, qc } from "@/lib/api";
+import { sourceQueryKey } from "@/lib/backend-sources";
+import type { NoticeLevel } from "@/lib/queries/context";
+import {
+  activateProfile,
+  type Profile,
+  previewProfileActivation,
+  reactivateProfile,
+} from "@/lib/queries/profiles";
+
+export type DiffPreviewTarget = {
+  profileId: string;
+  profileName: string;
+  keepChain: boolean;
+  loading: boolean;
+  preview: Models["PublicationPreview"] | null;
+  error: Error | null;
+};
+
+export function useProfileActivation({
+  backend,
+  current,
+  stateRefetch,
+  pendingChanges,
+  changed,
+  run,
+  notice,
+  setError,
+  lock,
+  onBaselineRequired,
+}: {
+  backend: Backend;
+  current?: string;
+  stateRefetch: () => Promise<unknown>;
+  pendingChanges?: boolean;
+  changed: () => Promise<void>;
+  run: (work: () => Promise<unknown>, onRetry?: () => Promise<unknown>) => Promise<void>;
+  notice: (message: string, level?: NoticeLevel) => void;
+  setError: (error: Error | null) => void;
+  lock: React.RefObject<boolean>;
+  onBaselineRequired?: (id: string) => void;
+}) {
+  const { t } = useI18n();
+  const [activating, setActivating] = useState("");
+  const [visibleSwitch, setVisibleSwitch] = useState("");
+  const [diffTarget, setDiffTarget] = useState<DiffPreviewTarget | null>(null);
+  const diffAbort = useRef<AbortController | null>(null);
+  const switchTarget = useRef("");
+  const queued = useRef<{ id: string; force: boolean } | null>(null);
+
+  useEffect(
+    () => () => {
+      queued.current = null;
+      diffAbort.current?.abort();
+    },
+    [],
+  );
+
+  useEffect(() => {
+    if (!activating) return;
+    const timer = window.setTimeout(() => setVisibleSwitch(activating), 400);
+    return () => window.clearTimeout(timer);
+  }, [activating]);
+
+  const activeState = () => qc.getQueryData<Models["State"]>(sourceQueryKey("state", backend));
+
+  function openActivationPreview(item: Profile, keepChain: boolean) {
+    diffAbort.current?.abort();
+    const controller = new AbortController();
+    diffAbort.current = controller;
+    setDiffTarget({
+      profileId: item.id,
+      profileName: item.name,
+      keepChain,
+      loading: true,
+      preview: null,
+      error: null,
+    });
+    void (async () => {
+      try {
+        const live = activeState();
+        const preview = await previewProfileActivation(
+          backend,
+          live,
+          item.id,
+          keepChain,
+          controller.signal,
+        );
+        if (!controller.signal.aborted) {
+          setDiffTarget((prev) => (prev ? { ...prev, loading: false, preview } : prev));
+        }
+      } catch (problem) {
+        if (!controller.signal.aborted) {
+          if (problem instanceof ApiError && problem.code === "BASELINE_REQUIRED") {
+            setDiffTarget(null);
+            await stateRefetch();
+            if (controller.signal.aborted) return;
+            onBaselineRequired?.(item.id);
+            return;
+          }
+          setDiffTarget((prev) =>
+            prev ? { ...prev, loading: false, error: problem as Error } : prev,
+          );
+        }
+      }
+    })();
+  }
+
+  function reapply() {
+    void run(async () => {
+      try {
+        await reactivateProfile(backend, activeState());
+        await changed();
+        notice(t("console.profileActivated"));
+      } catch (problem) {
+        await stateRefetch();
+        throw problem;
+      }
+    });
+  }
+
+  function choose(id: string, force = false) {
+    if (!backend.managed) {
+      setError(Error(t("profileView.unsupportedPublish")));
+      return;
+    }
+    const running = !!switchTarget.current;
+    if (lock.current && !running) return;
+    if (!running && !force && id === current && !pendingChanges) return;
+    if (id === switchTarget.current) return;
+    switchTarget.current = id;
+    queued.current = { id, force };
+    setVisibleSwitch("");
+    setActivating(id);
+    if (running) return;
+    void run(async () => {
+      try {
+        while (queued.current) {
+          const request = queued.current;
+          queued.current = null;
+          try {
+            const live = activeState();
+            await activateProfile(
+              backend,
+              live,
+              request.id,
+              request.force || request.id === live?.profile,
+            );
+            await changed();
+            if (!queued.current) notice(t("profileView.switched"));
+          } catch (problem) {
+            queued.current = null;
+            await stateRefetch();
+            if (problem instanceof ApiError && problem.code === "BASELINE_REQUIRED") {
+              onBaselineRequired?.(request.id);
+              return;
+            }
+            throw problem;
+          }
+        }
+      } finally {
+        switchTarget.current = "";
+        setActivating("");
+        setVisibleSwitch("");
+      }
+    });
+  }
+
+  return {
+    activating,
+    visibleSwitch,
+    diffTarget,
+    setDiffTarget,
+    diffAbort,
+    openActivationPreview,
+    reapply,
+    choose,
+  };
+}

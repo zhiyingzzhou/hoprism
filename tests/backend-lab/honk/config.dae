@@ -1,0 +1,26 @@
+global {
+    data_dir: '/var/lib/honk'
+    wan_interface: eth0
+    auto_config_kernel_parameter: true
+    dial_mode: ip
+    log_level: info
+    nfqueue_enable: false
+    preconnect_node_count: 0
+    udp_warm_node_count: 0
+    tcp_check_url: 'http://honk:9090/'
+    tcp_check_http_method: GET
+    udp_check_dns: '127.0.0.11:53'
+}
+node {
+    lab-socks: 'socks5://@EGRESS@:1080'
+}
+group {
+    Lab {
+        filter: name('lab-socks')
+        policy: fixed(0)
+    }
+}
+routing {
+    dip(@ORIGIN@) && dport(8000) -> Lab
+    fallback: direct(must)
+}

@@ -1,0 +1,357 @@
+name: Release Publish
+
+# Public release pipeline triggered by v*.*.* tags.
+on:
+  release:
+    types: [published]
+  push:
+    tags:
+      - "v*.*.*"
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+concurrency:
+  # Serialize release publishing globally so floating tags (:latest, :X.Y, :rc) stay monotonic.
+  group: release-publish
+  cancel-in-progress: false
+
+jobs:
+  metadata:
+    timeout-minutes: 180
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      is-stable: ${{ steps.version.outputs.is-stable }}
+      commit: ${{ steps.version.outputs.commit }}
+      build-time: ${{ steps.version.outputs.build-time }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+
+      - name: Resolve release metadata
+        id: version
+        # Downstream jobs use is-stable to control prerelease/draft flags and the latest Docker tag.
+        run: |
+          set -euo pipefail
+          VERSION="$(node tools/release.mjs validate-version "${GITHUB_REF_NAME}")"
+          node tools/release.mjs validate-package-versions "$VERSION"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          if [[ "$VERSION" == *"-rc."* ]]; then
+            echo "is-stable=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "is-stable=true" >> "$GITHUB_OUTPUT"
+          fi
+          echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          echo "build-time=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
+
+      - name: Validate stable tag source
+        if: ${{ github.repository == 'zhiyingzzhou/hoprism' && steps.version.outputs.is-stable == 'true' }}
+        run: |
+          set -euo pipefail
+          TAG_SHA="$(git rev-parse "${GITHUB_REF_NAME}^{commit}")"
+          MAIN_SHA="$(git rev-parse "origin/main^{commit}")"
+          # Stable release tags must be reachable from origin/main (re-running older tags is allowed).
+          if ! git merge-base --is-ancestor "$TAG_SHA" "$MAIN_SHA"; then
+            echo "Stable release tag ${GITHUB_REF_NAME} must point to a commit reachable from origin/main." >&2
+            echo "tag=${TAG_SHA} origin/main=${MAIN_SHA}" >&2
+            exit 1
+          fi
+
+      - name: Validate release acceptance on exact commit
+        if: ${{ github.repository == 'zhiyingzzhou/hoprism' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          TAG_SHA="$(git rev-parse "${GITHUB_REF_NAME}^{commit}")"
+          deadline=$((SECONDS + 9600))
+          for workflow in ci.yml security-scan.yml; do
+            node tools/release.mjs verify-ci --repository "$GITHUB_REPOSITORY" --commit "$TAG_SHA" --workflow "$workflow" --wait-seconds "$((deadline - SECONDS))"
+          done
+
+  quality:
+    needs: metadata
+    if: ${{ github.event_name == 'push' && github.repository == 'zhiyingzzhou/hoprism' }}
+    permissions:
+      contents: read
+    uses: ./.github/workflows/ci.yml
+
+  build-artifacts:
+    env:
+      VERSION: ${{ needs.metadata.outputs.version }}
+    needs:
+      - metadata
+      - quality
+    if: ${{ github.event_name == 'push' && github.repository == 'zhiyingzzhou/hoprism' }}
+    permissions:
+      contents: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          cache: true
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: apps/api/go.mod
+          cache-dependency-path: apps/api/go.sum
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Validate release signing keys
+        env:
+          HOPRISM_RELEASE_PRIVATE_KEY: ${{ secrets.HOPRISM_RELEASE_PRIVATE_KEY }}
+          HOPRISM_RELEASE_PUBLIC_KEY: ${{ vars.HOPRISM_RELEASE_PUBLIC_KEY }}
+        run: node tools/sign-release.mjs --check
+
+      - name: Validate deployment config
+        run: |
+          docker compose -f deploy/docker-compose.yml --env-file deploy/env.example config >/dev/null
+          docker compose -f deploy/docker-compose.mihomo.yml --env-file deploy/env.example config >/dev/null
+          docker compose -f compose.yaml --env-file /dev/null config >/dev/null
+
+      - name: Build release body
+        # Channel tags may move between draft creation and publication.
+        run: |
+          mkdir -p tmp/release
+          node tools/release.mjs release-body --version "$VERSION" > tmp/release/release-body.md
+
+      - name: Build Docker deployment asset
+        # Pin image tags in the deployment zip to this release version.
+        run: node tools/release.mjs package-docker "$VERSION"
+
+      - name: Build embedded web assets and single-binary archives
+        # In-app self-update verifies ArchiveName(version, goos, goarch) and checksums.txt using matching build metadata.
+        env:
+          HOPRISM_RELEASE_PUBLIC_KEY: ${{ vars.HOPRISM_RELEASE_PUBLIC_KEY }}
+          COMMIT: ${{ needs.metadata.outputs.commit }}
+          BUILD_TIME: ${{ needs.metadata.outputs.build-time }}
+        run: |
+          set -euo pipefail
+          pnpm build
+          node tools/release.mjs prepare-embed-web --gzip
+
+          LDFLAGS="-s -w -X hoprism/internal/systemupdate.ReleasePublicKey=${HOPRISM_RELEASE_PUBLIC_KEY} -X hoprism/internal/sysinfo.Version=v${VERSION} -X hoprism/internal/sysinfo.Commit=${COMMIT} -X hoprism/internal/sysinfo.BuildTime=${BUILD_TIME} -X hoprism/internal/sysinfo.BuildType=release"
+          for target in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64; do
+            goos="${target%/*}"
+            goarch="${target#*/}"
+            stage_dir="tmp/release/stage-${goos}-${goarch}"
+            mkdir -p "$stage_dir"
+            CGO_ENABLED=0 GOOS="$goos" GOARCH="$goarch" go build -C apps/api -tags embedweb -trimpath \
+              -ldflags="$LDFLAGS" -o "../../${stage_dir}/hoprism" ./cmd/hoprism
+            node tools/release.mjs third-party --version "$VERSION" --output-dir "$stage_dir"
+            tar -C "$stage_dir" -czf "tmp/release/hoprism_${VERSION}_${goos}_${goarch}.tar.gz" hoprism LICENSE NOTICE THIRD-PARTY.md licenses
+            digest=$(sha256sum "${stage_dir}/hoprism" | cut -d' ' -f1)
+            echo "# binary hoprism_${VERSION}_${goos}_${goarch}.tar.gz ${digest}" >> tmp/release/binaries.txt
+            rm -rf "$stage_dir"
+          done
+          (cd tmp/release && sha256sum "hoprism_${VERSION}_"*.tar.gz "hoprism-docker-v${VERSION}.zip" > checksums.txt && sha256sum -c checksums.txt)
+          cat tmp/release/binaries.txt >> tmp/release/checksums.txt
+
+      - name: Sign checksums with the release key
+        env:
+          HOPRISM_RELEASE_PRIVATE_KEY: ${{ secrets.HOPRISM_RELEASE_PRIVATE_KEY }}
+          HOPRISM_RELEASE_PUBLIC_KEY: ${{ vars.HOPRISM_RELEASE_PUBLIC_KEY }}
+        run: node tools/sign-release.mjs tmp/release/checksums.txt
+
+      - name: Upload verified release artifacts
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-artifacts-v${{ needs.metadata.outputs.version }}
+          path: |
+            tmp/release/release-body.md
+            tmp/release/hoprism-docker-v${{ needs.metadata.outputs.version }}.zip
+            tmp/release/hoprism_${{ needs.metadata.outputs.version }}_linux_amd64.tar.gz
+            tmp/release/hoprism_${{ needs.metadata.outputs.version }}_linux_arm64.tar.gz
+            tmp/release/hoprism_${{ needs.metadata.outputs.version }}_darwin_amd64.tar.gz
+            tmp/release/hoprism_${{ needs.metadata.outputs.version }}_darwin_arm64.tar.gz
+            tmp/release/checksums.txt
+            tmp/release/checksums.txt.sig
+          if-no-files-found: error
+          retention-days: 7
+
+  github-release:
+    needs:
+      - metadata
+      - quality
+      - build-artifacts
+    if: ${{ github.event_name == 'push' && github.repository == 'zhiyingzzhou/hoprism' }}
+    permissions:
+      contents: write
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Download verified release artifacts
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: release-artifacts-v${{ needs.metadata.outputs.version }}
+          path: tmp/release
+
+      - name: Check existing release before uploading assets
+        id: existing
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const tag = process.env.GITHUB_REF_NAME;
+            const matches = await github.paginate(github.rest.repos.listReleases,
+              { ...context.repo, per_page: 100 },
+              ({ data }) => data.filter((release) => release.tag_name === tag));
+            if (matches.length > 1) {
+              core.setFailed(`Multiple releases exist for ${tag}. Resolve the conflicting drafts first.`);
+              return;
+            }
+            return matches.length === 1 && !matches[0].draft;
+
+      - name: Create or update the draft and its verified assets
+        if: ${{ steps.existing.outputs.result != 'true' }}
+        uses: softprops/action-gh-release@3d0d9888cb7fd7b750713d6e236d1fcb99157228 # v3.0.2
+        with:
+          tag_name: v${{ needs.metadata.outputs.version }}
+          name: Hoprism v${{ needs.metadata.outputs.version }}
+          prerelease: ${{ needs.metadata.outputs.is-stable != 'true' }}
+          draft: ${{ needs.metadata.outputs.is-stable == 'true' }}
+          body_path: tmp/release/release-body.md
+          fail_on_unmatched_files: true
+          files: |
+            tmp/release/hoprism-docker-v${{ needs.metadata.outputs.version }}.zip
+            tmp/release/hoprism_${{ needs.metadata.outputs.version }}_linux_amd64.tar.gz
+            tmp/release/hoprism_${{ needs.metadata.outputs.version }}_linux_arm64.tar.gz
+            tmp/release/hoprism_${{ needs.metadata.outputs.version }}_darwin_amd64.tar.gz
+            tmp/release/hoprism_${{ needs.metadata.outputs.version }}_darwin_arm64.tar.gz
+            tmp/release/checksums.txt
+            tmp/release/checksums.txt.sig
+
+  docker:
+    env:
+      VERSION: ${{ needs.metadata.outputs.version }}
+    needs:
+      - metadata
+      - github-release
+    if: >-
+      always() && !cancelled() && github.repository == 'zhiyingzzhou/hoprism' && needs.metadata.result == 'success' &&
+      ((github.event_name == 'push' && needs.metadata.outputs.is-stable == 'false' && needs.github-release.result == 'success') ||
+       (github.event_name == 'release' && needs.metadata.outputs.is-stable == 'true' && !github.event.release.prerelease))
+    permissions:
+      contents: read
+      packages: write
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+
+      - name: Verify the published downloads before pushing images
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HOPRISM_RELEASE_PUBLIC_KEY: ${{ vars.HOPRISM_RELEASE_PUBLIC_KEY }}
+        run: |
+          set -euo pipefail
+          mkdir -p tmp/published
+          gh release download "$GITHUB_REF_NAME" --dir tmp/published
+          node tools/sign-release.mjs --verify tmp/published/checksums.txt
+          cd tmp/published
+          version=${GITHUB_REF_NAME#v}
+          for asset in "hoprism-docker-v${version}.zip" "hoprism_${version}_"{linux,darwin}_{amd64,arm64}.tar.gz; do
+            awk -v name="$asset" '$2 == name { print }' checksums.txt | sha256sum -c -
+          done
+
+      - name: Validate release version
+        run: node tools/release.mjs validate-version "$VERSION"
+
+      - name: Resolve Docker tags
+        id: tags
+        # Tag rules live in tools/release.mjs so RC and historical tags never regress floating tags.
+        run: |
+          TAGS_FILE="$(mktemp)"
+          trap 'rm -f "$TAGS_FILE"' EXIT
+          git tag --list 'v*' > "$TAGS_FILE"
+          TAGS="$(node tools/release.mjs docker-tags "$VERSION" --existing-tags-file "$TAGS_FILE")"
+          {
+            echo "tags<<EOF"
+            echo "$TAGS"
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+          echo "$TAGS"
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@bb05f3f5519dd87d3ba754cc423b652a5edd6d2c # v4.2.0
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Log in to Docker Hub
+        uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Build and push
+        uses: docker/build-push-action@53b7df96c91f9c12dcc8a07bcb9ccacbed38856a # v7.3.0
+        with:
+          context: .
+          file: ./Dockerfile
+          target: panel
+          build-args: |
+            HOPRISM_VERSION=v${{ needs.metadata.outputs.version }}
+            HOPRISM_COMMIT=${{ needs.metadata.outputs.commit }}
+            HOPRISM_BUILD_TIME=${{ needs.metadata.outputs.build-time }}
+            HOPRISM_BUILD_TYPE=release
+            HOPRISM_RELEASE_PUBLIC_KEY=${{ vars.HOPRISM_RELEASE_PUBLIC_KEY }}
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.tags.outputs.tags }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  fork-notice:
+    needs: metadata
+    if: ${{ github.repository != 'zhiyingzzhou/hoprism' }}
+    permissions: {}
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Skip official publishing on forks
+        run: |
+          echo "Release Publish is reserved for zhiyingzzhou/hoprism."
+          echo "Forks still run CI and Security Scan workflows."

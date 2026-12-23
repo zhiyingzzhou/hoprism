@@ -1,0 +1,148 @@
+@layer properties, theme, base, components, app, utilities;
+
+@layer app {
+  .home-traffic-chart {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 12px;
+    margin: 0;
+    min-width: 0;
+  }
+  .home-chart-range,
+  .home-chart-legend,
+  .home-chart-legend span {
+    display: flex;
+    align-items: center;
+  }
+  .home-chart-range {
+    gap: 12px;
+    flex-wrap: wrap;
+    font-size: 12px;
+    color: var(--muted-foreground);
+  }
+  .home-chart-legend {
+    justify-content: flex-end;
+    gap: 12px;
+    font-size: 12px;
+    color: var(--muted-foreground);
+  }
+  .home-chart-legend span {
+    gap: 6px;
+  }
+  .home-chart-legend span::before {
+    content: "";
+    background: var(--series);
+    width: 8px;
+    height: 8px;
+    border-radius: var(--radius-pill);
+  }
+  .home-traffic-plot {
+    grid-column: 1 / -1;
+    position: relative;
+    height: 240px;
+    min-width: 0;
+  }
+  .home-chart-empty {
+    pointer-events: none;
+    position: absolute;
+    inset: 33% 0 auto;
+    text-align: center;
+    color: var(--muted-foreground);
+    font-size: 13px;
+  }
+  .home-chart-crosshair {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    color: var(--muted-foreground);
+  }
+  .home-chart-crosshair-lines {
+    stroke: currentColor;
+    stroke-opacity: 0.45;
+    stroke-dasharray: 4 4;
+  }
+  .home-chart-point {
+    stroke: var(--card);
+    stroke-width: 2;
+  }
+  .home-chart-tooltip {
+    pointer-events: none;
+    position: absolute;
+    z-index: var(--z-sticky);
+    width: max-content;
+    min-width: 156px;
+    white-space: nowrap;
+    padding: 10px 12px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--popover);
+    color: var(--popover-foreground);
+    box-shadow: var(--shadow-float);
+    font-size: 12px;
+    line-height: 1.4;
+  }
+  @media (forced-colors: active) {
+    .home-chart-tooltip {
+      border-color: CanvasText;
+    }
+  }
+  .home-chart-tooltip-time {
+    margin-bottom: 6px;
+    padding-bottom: 6px;
+    border-bottom: 1px solid var(--border);
+    font-family: var(--font-mono);
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 1.25;
+    font-variant-numeric: tabular-nums;
+    color: var(--muted-foreground);
+  }
+  .home-chart-tooltip-rows {
+    display: grid;
+    gap: 6px;
+    margin: 0;
+  }
+  .home-chart-tooltip-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    white-space: nowrap;
+  }
+  .home-chart-tooltip-series {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    margin: 0;
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--muted-foreground);
+  }
+  .home-chart-tooltip-series::before {
+    content: "";
+    width: 8px;
+    height: 8px;
+    border-radius: var(--radius-pill);
+    background: var(--series);
+    flex: none;
+  }
+  .home-chart-tooltip-value {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 3px;
+    margin: 0;
+    font-family: var(--font-mono);
+    font-size: 13px;
+    font-weight: 600;
+    letter-spacing: -0.02em;
+    font-variant-numeric: tabular-nums;
+    color: var(--popover-foreground);
+  }
+  .home-chart-tooltip-value small {
+    font-size: 11px;
+    font-weight: 500;
+    letter-spacing: 0;
+    color: var(--muted-foreground);
+  }
+}

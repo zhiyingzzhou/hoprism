@@ -1,0 +1,32 @@
+{
+  "verge": {
+    "repository": "https://github.com/clash-verge-rev/clash-verge-rev",
+    "tag": "v2.5.10",
+    "commit": "c83f7ad529c7c9cb3d2d54a0955ef8c1b22a411b",
+    "files": {
+      "LICENSE": {
+        "sha256": "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986",
+        "copies": ["apps/web/public/LICENSE-Clash-Verge-Rev.txt"]
+      }
+    }
+  },
+  "zashboard": {
+    "repository": "https://github.com/Zephyruso/zashboard",
+    "tag": "v3.30.0",
+    "archiveSha256": "ec794e7c4daf4c839ecbc0a1292fdaf7bc7a6e3e4a4ce284db2b32379145c278",
+    "commit": "bf4f00bb8d905f8a78f627af7cf84457c4db53c4",
+    "files": {
+      "LICENSE": {
+        "sha256": "ffc390eec51f16b58506b1a42c99fe0cd9ffea1e3081aab443100fd8c20182d9",
+        "copies": ["apps/web/public/LICENSE-zashboard.txt"]
+      }
+    }
+  },
+  "mihomo": {
+    "repository": "https://github.com/MetaCubeX/mihomo",
+    "tag": "v1.19.33",
+    "commit": "3f27ef39f8c96bbfbc8b0b9bb10f5c9ef60149d8",
+    "image": "metacubex/mihomo:v1.19.33@sha256:9211361a3ed85305383288d38c05e85862d6d5a590c10007c37fc059cca82e9c",
+    "files": {}
+  }
+}

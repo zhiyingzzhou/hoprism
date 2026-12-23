@@ -1,0 +1,92 @@
+{
+  "$schema": "https://biomejs.dev/schemas/2.6.10/schema.json",
+  "vcs": {
+    "enabled": false
+  },
+  "files": {
+    "includes": [
+      "apps/web/**",
+      "packages/api-contract/**",
+      "tests/**",
+      "tools/**",
+      "package.json",
+      "biome.json",
+      "playwright.config.ts",
+      "compatibility.playwright.config.ts",
+      "!**/node_modules",
+      "!**/dist",
+      "!apps/api",
+      "!packages/api-contract/schema.ts",
+      "!apps/web/public/LICENSE-*.txt",
+      "!apps/web/public/licenses",
+      "!**/*.svg",
+      "!**/tmp",
+      "!**/.artifacts",
+      "!**/test-results",
+      "!tests/backend-lab/**/.data"
+    ]
+  },
+  "formatter": {
+    "enabled": true,
+    "indentStyle": "space",
+    "indentWidth": 2,
+    "lineEnding": "lf",
+    "lineWidth": 100
+  },
+  "javascript": {
+    "formatter": {
+      "quoteStyle": "double",
+      "semicolons": "always"
+    }
+  },
+  "css": {
+    "parser": {
+      "tailwindDirectives": true
+    }
+  },
+  "assist": {
+    "enabled": true,
+    "actions": {
+      "source": {
+        "organizeImports": "on"
+      }
+    }
+  },
+  "linter": {
+    "enabled": true,
+    "rules": {
+      "preset": "recommended",
+      "correctness": {
+        "noUnusedVariables": "error",
+        "noUnusedImports": "error",
+        "useExhaustiveDependencies": "error",
+        "useHookAtTopLevel": "error"
+      },
+      "suspicious": {
+        "noExplicitAny": "error"
+      },
+      "a11y": {
+        "preset": "recommended",
+        "noLabelWithoutControl": {
+          "level": "error",
+          "options": {
+            "inputComponents": [
+              "Input",
+              "Select",
+              "Switch",
+              "Checkbox",
+              "Textarea",
+              "Combobox",
+              "HexColorInput",
+              "SelectTrigger",
+              "BaseStyledTextField",
+              "ShortcutEditor",
+              "Choice",
+              "MiscPreferenceControl"
+            ]
+          }
+        }
+      }
+    }
+  }
+}

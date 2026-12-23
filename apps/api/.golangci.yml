@@ -1,0 +1,73 @@
+version: "2"
+
+run:
+  timeout: 5m
+
+formatters:
+  enable:
+    - gofmt
+    - goimports
+  exclusions:
+    paths:
+      - ".*\\.gen\\.go$"
+
+linters:
+  enable:
+    - bodyclose
+    - sqlclosecheck
+    - rowserrcheck
+    - errorlint
+    - nilerr
+    - gosec
+    - govet
+    - errcheck
+    - staticcheck
+    - unused
+    - ineffassign
+    - gocritic
+    - revive
+  settings:
+    gosec:
+      includes: [G101, G102, G107, G108, G109, G110, G112, G114, G115, G201, G202, G203, G204, G301, G302, G303, G304, G305, G306, G401, G402, G403, G404, G501, G502, G505]
+    errcheck:
+      exclude-functions:
+        - (*database/sql.Rows).Close
+        - (*database/sql.Tx).Rollback
+        - (*database/sql.Conn).Close
+        - (io.Closer).Close
+        - (*os.File).Close
+        - (*net/http.Response).Body.Close
+    revive:
+      rules:
+        - name: blank-imports
+        - name: context-as-argument
+        - name: context-keys-type
+        - name: dot-imports
+        - name: error-return
+        - name: error-strings
+        - name: errorf
+        - name: increment-decrement
+        - name: indent-error-flow
+        - name: range
+        - name: receiver-naming
+        - name: superfluous-else
+        - name: time-naming
+        - name: unexported-return
+        - name: unreachable-code
+        - name: var-declaration
+    gocritic:
+      disabled-checks:
+        - ifElseChain
+  exclusions:
+    paths:
+      - ".*\\.gen\\.go$"
+    rules:
+      # The websocket client owns the HTTP upgrade response and closes it on failure.
+      - source: 'websocket\.Dial\('
+        linters: [bodyclose]
+      - path: '_test\.go$'
+        text: 'G101:|G115:|G301:|G302:|G304:|G306:|G404:'
+        linters: [gosec]
+      - path: "_test\\.go$"
+        linters:
+          - revive

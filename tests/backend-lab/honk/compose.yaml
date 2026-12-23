@@ -1,0 +1,33 @@
+services:
+  honk:
+    image: ghcr.io/daeuniverse/honk@sha256:cce2fd83af6e7a01d3413085f5c69d8e4a820fe525feaca6d581c6b0a037f556
+    restart: unless-stopped
+    read_only: true
+    cgroup: private
+    cap_drop: [ALL]
+    cap_add: [BPF, NET_ADMIN, NET_RAW, PERFMON, SYS_ADMIN, SYS_RESOURCE]
+    security_opt: [no-new-privileges:true]
+    tmpfs: [/run, /tmp, /sys/fs/bpf]
+    entrypoint: [/bin/sh, /lab/start.sh]
+    ports: ["127.0.0.1:19403:9090"]
+    volumes:
+      - ./start.sh:/lab/start.sh:ro
+      - ./config.dae:/lab/template.dae:ro
+      - ./.data/secret:/lab/secret:ro
+      - honk-data:/var/lib/honk
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          'wget -q -T 3 -O /dev/null --header="Authorization: Bearer $$(cat /lab/secret)" http://127.0.0.1:9090/version',
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 20s
+
+volumes:
+  honk-data: {}
+
+networks:
+  default: { external: true, name: hoprism-backend-lab }

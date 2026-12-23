@@ -1,0 +1,7 @@
+package: contract
+generate:
+  std-http-server: true
+  models: true
+output: internal/contract/contract.gen.go
+output-options:
+  skip-prune: true

@@ -1,0 +1,3607 @@
+openapi: 3.0.3
+info:
+  title: Hoprism
+  version: 0.1.0
+  description: "Retain the X-Hoprism-Generation response header from GET /backends or /workspace and send it on mutations. A full panel restore changes this token and every backend sourceVersion. A stale token fails with 409; unversioned global writes after restore fail with 428. Backend library mutations also require X-Hoprism-Source from the selected backend."
+servers: [{ url: /api }]
+paths:
+  /metrics:
+    get:
+      operationId: ReadMetrics
+      x-boundary: local
+      x-access: admin
+      description: Prometheus metrics when enabled on the panel listener. A configured metrics token is required, otherwise admin panel access rules apply.
+      responses:
+        "200":
+          description: Prometheus exposition format
+          content: { text/plain: { schema: { type: string } } }
+        default: { $ref: "#/components/responses/Error" }
+  /health:
+    get:
+      operationId: HealthCheck
+      x-boundary: local
+      x-access: public
+      responses:
+        {
+          "200":
+            {
+              description: Liveness status for container healthchecks,
+              content:
+                {
+                  application/json:
+                    {
+                      schema:
+                        {
+                          type: object,
+                          required: [status],
+                          properties: { status: { type: string } },
+                        },
+                    },
+                },
+            },
+        }
+  /auth/session:
+    get:
+      operationId: AuthSession
+      x-boundary: local
+      x-access: public
+      responses:
+        {
+          "200":
+            {
+              description: Current initialization and authentication session state,
+              content:
+                { application/json: { schema: { $ref: "#/components/schemas/AuthSession" } } },
+            },
+          default: { $ref: "#/components/responses/Error" },
+        }
+  /auth/setup:
+    post:
+      operationId: AuthSetup
+      x-boundary: staged
+      x-access: public
+      requestBody:
+        {
+          required: true,
+          content:
+            { application/json: { schema: { $ref: "#/components/schemas/AuthSetupRequest" } } },
+        }
+      responses:
+        {
+          "204": { $ref: "#/components/responses/Done" },
+          default: { $ref: "#/components/responses/Error" },
+        }
+  /auth/login:
+    post:
+      operationId: AuthLogin
+      x-boundary: staged
+      x-access: public
+      requestBody:
+        {
+          required: true,
+          content:
+            { application/json: { schema: { $ref: "#/components/schemas/AuthLoginRequest" } } },
+        }
+      responses:
+        {
+          "204": { $ref: "#/components/responses/Done" },
+          default: { $ref: "#/components/responses/Error" },
+        }
+  /auth/logout:
+    post:
+      operationId: AuthLogout
+      x-boundary: staged
+      x-access: authenticated
+      parameters:
+        - { in: query, name: all, schema: { type: boolean } }
+      responses:
+        {
+          "204": { $ref: "#/components/responses/Done" },
+          default: { $ref: "#/components/responses/Error" },
+        }
+  /auth/profile:
+    patch:
+      operationId: UpdateOwnProfile
+      x-boundary: staged
+      x-access: authenticated
+      requestBody:
+        {
+          required: true,
+          content:
+            {
+              application/json:
+                {
+                  schema:
+                    {
+                      type: object,
+                      required: [displayName],
+                      properties: { displayName: { type: string, maxLength: 64 } },
+                    },
+                },
+            },
+        }
+      responses:
+        {
+          "200":
+            {
+              description: Updated user profile,
+              content:
+                { application/json: { schema: { $ref: "#/components/schemas/SessionUser" } } },
+            },
+          default: { $ref: "#/components/responses/Error" },
+        }
+  /auth/password:
+    post:
+      operationId: ChangeOwnPassword
+      x-boundary: staged
+      x-access: authenticated
+      requestBody:
+        {
+          required: true,
+          content:
+            {
+              application/json:
+                {
+                  schema:
+                    {
+                      type: object,
+                      required: [currentPassword, newPassword],
+                      properties:
+                        {
+                          currentPassword: { type: string, maxLength: 1024 },
+                          newPassword: { type: string, minLength: 8, maxLength: 1024 },
+                        },
+                    },
+                },
+            },
+        }
+      responses:
+        {
+          "204": { $ref: "#/components/responses/Done" },
+          default: { $ref: "#/components/responses/Error" },
+        }
+  /users:
+    get:
+      operationId: ListUsers
+      x-boundary: local
+      x-access: admin
+      responses:
+        {
+          "200":
+            {
+              description: All panel users and controller permissions,
+              content:
+                {
+                  application/json:
+                    { schema: { type: array, items: { $ref: "#/components/schemas/UserRecord" } } },
+                },
+            },
+          default: { $ref: "#/components/responses/Error" },
+        }
+    post:
+      operationId: CreateUser
+      x-boundary: staged
+      x-access: admin
+      requestBody:
+        {
+          required: true,
+          content:
+            { application/json: { schema: { $ref: "#/components/schemas/CreateUserRequest" } } },
+        }
+      responses:
+        {
+          "201":
+            {
+              description: Created user,
+              content:
+                { application/json: { schema: { $ref: "#/components/schemas/UserRecord" } } },
+            },
+          default: { $ref: "#/components/responses/Error" },
+        }
+  /users/{id}:
+    parameters: [{ $ref: "#/components/parameters/Id" }]
+    patch:
+      operationId: UpdateUser
+      x-boundary: staged
+      x-access: admin
+      requestBody:
+        {
+          required: true,
+          content:
+            { application/json: { schema: { $ref: "#/components/schemas/UpdateUserRequest" } } },
+        }
+      responses:
+        {
+          "200":
+            {
+              description: Updated user,
+              content:
+                { application/json: { schema: { $ref: "#/components/schemas/UserRecord" } } },
+            },
+          default: { $ref: "#/components/responses/Error" },
+        }
+    delete:
+      operationId: DeleteUser
+      x-boundary: staged
+      x-access: admin
+      responses:
+        {
+          "204": { $ref: "#/components/responses/Done" },
+          default: { $ref: "#/components/responses/Error" },
+        }
+  /users/{id}/reset-password:
+    parameters: [{ $ref: "#/components/parameters/Id" }]
+    post:
+      operationId: ResetUserPassword
+      x-boundary: staged
+      x-access: admin
+      requestBody:
+        {
+          required: true,
+          content:
+            {
+              application/json:
+                {
+                  schema:
+                    {
+                      type: object,
+                      required: [password],
+                      properties: { password: { type: string, minLength: 8, maxLength: 1024 } },
+                    },
+                },
+            },
+        }
+      responses:
+        {
+          "204": { $ref: "#/components/responses/Done" },
+          default: { $ref: "#/components/responses/Error" },
+        }
+  /users/{id}/revoke-sessions:
+    parameters: [{ $ref: "#/components/parameters/Id" }]
+    post:
+      operationId: RevokeUserSessions
+      x-boundary: staged
+      x-access: admin
+      responses:
+        {
+          "204": { $ref: "#/components/responses/Done" },
+          default: { $ref: "#/components/responses/Error" },
+        }
+  /audit-logs:
+    get:
+      operationId: ListAuditLogs
+      x-boundary: local
+      x-access: admin
+      parameters:
+        - { in: query, name: backendId, schema: { type: string } }
+        - { in: query, name: action, schema: { type: string } }
+        - {
+            in: query,
+            name: result,
+            schema: { type: string, enum: [ok, error, denied, rate_limited, failed, up-to-date] },
+          }
+        - { in: query, name: limit, schema: { type: integer, minimum: 1, maximum: 200 } }
+        - { in: query, name: beforeId, schema: { type: integer, format: int64 } }
+      responses:
+        {
+          "200":
+            {
+              description: Recent operator audit log entries,
+              content:
+                {
+                  application/json:
+                    {
+                      schema:
+                        { type: array, items: { $ref: "#/components/schemas/AuditLogEntry" } },
+                    },
+                },
+            },
+          default: { $ref: "#/components/responses/Error" },
+        }
+  /notifications/webhook:
+    get:
+      operationId: ReadWebhook
+      x-boundary: local
+      x-access: admin
+      responses:
+        {
+          "200":
+            {
+              description: Webhook notification settings (URL and secret are never echoed),
+              content:
+                { application/json: { schema: { $ref: "#/components/schemas/WebhookSettings" } } },
+            },
+          default: { $ref: "#/components/responses/Error" },
+        }
+    put:
+      operationId: SaveWebhook
+      x-boundary: local
+      x-access: admin
+      requestBody:
+        {
+          required: true,
+          content:
+            { application/json: { schema: { $ref: "#/components/schemas/WebhookSettingsInput" } } },
+        }
+      responses:
+        {
+          "204": { $ref: "#/components/responses/Done" },
+          default: { $ref: "#/components/responses/Error" },
+        }
+  /notifications/webhook/test:
+    post:
+      operationId: TestWebhook
+      x-boundary: staged
+      x-access: admin
+      requestBody:
+        {
+          required: false,
+          content:
+            {
+              application/json:
+                {
+                  schema:
+                    { type: object, properties: { message: { type: string, maxLength: 500 } } },
+                },
+            },
+        }
+      responses:
+        {
+          "204": { $ref: "#/components/responses/Done" },
+          default: { $ref: "#/components/responses/Error" },
+        }
+  /geoip:
+    get:
+      operationId: ReadGeoIPStatus
+      x-boundary: local
+      x-access: admin
+      responses:
+        {
+          "200":
+            {
+              description: Active offline GeoIP database status and source metadata,
+              content:
+                { application/json: { schema: { $ref: "#/components/schemas/GeoIPStatus" } } },
+            },
+          default: { $ref: "#/components/responses/Error" },
+        }
+    delete:
+      operationId: ResetGeoIP
+      x-boundary: local
+      x-access: admin
+      responses:
+        {
+          "200":
+            {
+              description: Restore the embedded offline GeoIP database and return its status,
+              content:
+                { application/json: { schema: { $ref: "#/components/schemas/GeoIPStatus" } } },
+            },
+          default: { $ref: "#/components/responses/Error" },
+        }
+  /geoip/update:
+    post:
+      operationId: UpdateGeoIP
+      x-boundary: staged
+      x-access: admin
+      requestBody:
+        {
+          required: false,
+          content:
+            { application/json: { schema: { $ref: "#/components/schemas/GeoIPUpdateInput" } } },
+        }
+      responses:
+        {
+          "200":
+            {
+              description: Updated offline GeoIP database status,
+              content:
+                { application/json: { schema: { $ref: "#/components/schemas/GeoIPStatus" } } },
+            },
+          default: { $ref: "#/components/responses/Error" },
+        }
+  /geoip/upload:
+    post:
+      operationId: UploadGeoIP
+      x-boundary: staged
+      x-access: admin
+      requestBody:
+        {
+          required: true,
+          content:
+            { multipart/form-data: { schema: { $ref: "#/components/schemas/GeoIPUpload" } } },
+        }
+      responses:
+        {
+          "200":
+            {
+              description: Uploaded offline GeoIP database status,
+              content:
+                { application/json: { schema: { $ref: "#/components/schemas/GeoIPStatus" } } },
+            },
+          default: { $ref: "#/components/responses/Error" },
+        }
+  /geoip/lookup:
+    get:
+      operationId: LookupGeoIP
+      x-boundary: local
+      x-access: authenticated
+      parameters:
+        - { in: query, name: ip, required: true, schema: { type: string, maxLength: 128 } }
+      responses:
+        {
+          "200":
+            {
+              description: Country lookup result against the active offline GeoIP database,
+              content:
+                {
+                  application/json: { schema: { $ref: "#/components/schemas/GeoIPLookupResult" } },
+                },
+            },
+          default: { $ref: "#/components/responses/Error" },
+        }
+  /backends/{backend}/metrics/history:
+    parameters: [{ $ref: "#/components/parameters/Backend" }]
+    get:
+      operationId: ReadMetricsHistory
+      x-boundary: local
+      x-access: backend:readonly
+      parameters:
+        - { $ref: "#/components/parameters/ExpectedSource" }
+        - { in: query, name: range, schema: { type: string, enum: ["24h", "7d", "30d"] } }
+      responses:
+        {
+          "200":
+            {
+              description: Low-frequency traffic and availability history,
+              content:
+                {
+                  application/json:
+                    {
+                      schema:
+                        {
+                          type: array,
+                          items: { $ref: "#/components/schemas/MetricsHistoryPoint" },
+                        },
+                    },
+                },
+            },
+          default: { $ref: "#/components/responses/Error" },
+        }
+  /system-info:
+    get:
+      operationId: ReadSystemInfo
+      x-boundary: local
+      x-access: authenticated
+      responses:
+        {
+          "200":
+            {
+              description: "Hoprism server host environment, runtime mode, authentication mode, uptime anchor, and panel version",
+              content:
+                { application/json: { schema: { $ref: "#/components/schemas/SystemInfo" } } },
+            },
+          default: { $ref: "#/components/responses/Error" },
+        }
+  /system/update:
+    get:
+      operationId: CheckSystemUpdate
+      x-boundary: staged
+      x-access: admin
+      parameters:
+        - { in: query, name: force, schema: { type: boolean } }
+      responses:
+        {
+          "200":
+            {
+              description: "Current panel build metadata, self-update capability, and latest GitHub release comparison",
+              content:
+                { application/json: { schema: { $ref: "#/components/schemas/SystemUpdateInfo" } } },
+            },
+          default: { $ref: "#/components/responses/Error" },
+        }
+    post:
+      operationId: StartSystemUpdate
+      x-boundary: staged
+      x-access: admin
+      responses:
+        {
+          "200":
+            {
+              description: "Active or newly started in-app self-update operation status",
+              content:
+                {
+                  application/json: { schema: { $ref: "#/components/schemas/SystemUpdateStatus" } },
+                },
+            },
+          default: { $ref: "#/components/responses/Error" },
+        }
+  /system/update/status:
+    get:
+      operationId: ReadSystemUpdateStatus
+      x-boundary: local
+      x-access: admin
+      responses:
+        {
+          "200":
+            {
+              description: "Current self-update operation snapshot and available local rollback versions",
+              content:
+                {
+                  application/json: { schema: { $ref: "#/components/schemas/SystemUpdateStatus" } },
+                },
+            },
+          default: { $ref: "#/components/responses/Error" },
+        }
+  /system/update/restart:
+    post:
+      operationId: RestartSystemForUpdate
+      x-boundary: local
+      x-access: admin
+      responses:
+        {
+          "200":
+            {
+              description: "Restart acknowledged for staged self-update or rollback",
+              content:
+                {
+                  application/json:
+                    { schema: { $ref: "#/components/schemas/SystemUpdateRestartResponse" } },
+                },
+            },
+          default: { $ref: "#/components/responses/Error" },
+        }
+  /system/update/rollback:
+    post:
+      operationId: RollbackSystemUpdate
+      x-boundary: staged
+      x-access: admin
+      requestBody:
+        {
+          required: true,
+          content:
+            {
+              application/json:
+                { schema: { $ref: "#/components/schemas/SystemUpdateRollbackInput" } },
+            },
+        }
+      responses:
+        {
+          "200":
+            {
+              description: "Staged rollback operation awaiting restart",
+              content:
+                {
+                  application/json: { schema: { $ref: "#/components/schemas/SystemUpdateStatus" } },
+                },
+            },
+          default: { $ref: "#/components/responses/Error" },
+        }
+  /workspace:
+    get:
+      operationId: ReadWorkspace
+      x-boundary: local
+      x-access: authenticated
+      responses:
+        {
+          "200":
+            {
+              description: Deployment capability and editable source policy,
+              content: { application/json: { schema: { $ref: "#/components/schemas/Workspace" } } },
+            },
+          default: { $ref: "#/components/responses/Error" },
+        }
+    put:
+      operationId: SaveSourcePolicy
+      x-boundary: local
+      x-access: admin
+      requestBody:
+        {
+          required: true,
+          content:
+            {
+              application/json:
+                {
+                  schema:
+                    {
+                      type: object,
+                      required: [trustedSourceHosts],
+                      properties:
+                        {
+                          trustedSourceHosts:
+                            { type: array, maxItems: 64, items: { type: string } },
+                        },
+                    },
+                },
+            },
+        }
+      responses:
+        {
+          "204": { $ref: "#/components/responses/Done" },
+          default: { $ref: "#/components/responses/Error" },
+        }
+  /workspace/fake-ip-hosts/{host}:
+    parameters:
+      [
+        {
+          in: path,
+          name: host,
+          required: true,
+          schema: { type: string, maxLength: 253 },
+          description: Exact DNS hostname; never a URL or IP address,
+        },
+      ]
+    put:
+      operationId: AllowFakeIPHost
+      x-boundary: local
+      x-access: admin
+      responses:
+        {
+          "204":
+            {
+              description: Allow verified HTTPS subscription downloads for this hostname on Fake-IP only,
+            },
+          default: { $ref: "#/components/responses/Error" },
+        }
+    delete:
+      operationId: RevokeFakeIPHost
+      x-boundary: local
+      x-access: admin
+      responses:
+        {
+          "204": { description: Remove this hostname permission },
+          default: { $ref: "#/components/responses/Error" },
+        }
+  /backends/overview:
+    get:
+      operationId: BackendsOverview
+      x-boundary: staged
+      x-access: backend-filtered
+      description: Read-only health summary across all configured controllers with bounded concurrency and per-instance timeout.
+      responses:
+        {
+          "200":
+            {
+              description: Per-backend health summary,
+              content:
+                {
+                  application/json:
+                    {
+                      schema:
+                        { type: array, items: { $ref: "#/components/schemas/BackendHealth" } },
+                    },
+                },
+            },
+          default: { $ref: "#/components/responses/Error" },
+        }
+  /backends/probe:
+    post:
+      operationId: ProbeBackend
+      x-boundary: staged
+      x-access: admin
+      description: Send the draft to test a new or edited connection. To test saved credentials without editing, send the saved id and expected source with no body. A source change before the probe completes returns HTTP 409.
+      parameters:
+        [
+          {
+            name: id,
+            in: query,
+            schema: { type: string },
+            description: Reuse credentials only for the same saved destination,
+          },
+          { $ref: "#/components/parameters/ExpectedSource" },
+        ]
+      requestBody:
+        {
+          required: false,
+          content: { application/json: { schema: { $ref: "#/components/schemas/BackendInput" } } },
+        }
+      responses:
+        {
+          "200":
+            {
+              description: Verified version (does not save),
+              content:
+                {
+                  application/json:
+                    {
+                      schema:
+                        {
+                          type: object,
+                          required: [version],
+                          properties: { version: { type: string } },
+                        },
+                    },
+                },
+            },
+          default: { $ref: "#/components/responses/Error" },
+        }
+  /backends:
+    get:
+      operationId: ListBackends
+      x-boundary: local
+      x-access: backend-filtered
+      responses:
+        {
+          "200":
+            {
+              description: Configured controllers,
+              content:
+                {
+                  application/json:
+                    { schema: { type: array, items: { $ref: "#/components/schemas/Backend" } } },
+                },
+            },
+          default: { $ref: "#/components/responses/Error" },
+        }
+    post:
+      operationId: AddBackend
+      x-boundary: local
+      x-access: admin
+      requestBody:
+        {
+          required: true,
+          content: { application/json: { schema: { $ref: "#/components/schemas/BackendInput" } } },
+        }
+      responses:
+        {
+          "204": { $ref: "#/components/responses/Done" },
+          default: { $ref: "#/components/responses/Error" },
+        }
+  /backends/{backend}:
+    parameters:
+      [
+        { $ref: "#/components/parameters/Backend" },
+        { $ref: "#/components/parameters/ExpectedSource" },
+      ]
+    get:
+      operationId: DescribeBackend
+      x-boundary: local
+      x-access: backend:readonly
+      responses:
+        {
+          "200":
+            {
+              description: Editable connection details; credentials omitted,
+              content:
+                { application/json: { schema: { $ref: "#/components/schemas/BackendInput" } } },
+            },
+          default: { $ref: "#/components/responses/Error" },
+        }
+    put:
+      operationId: EditBackend
+      x-boundary: local
+      x-access: admin
+      x-serialize-backend: true
+      requestBody:
+        {
+          required: true,
+          content: { application/json: { schema: { $ref: "#/components/schemas/BackendInput" } } },
+        }
+      responses:
+        {
+          "204": { $ref: "#/components/responses/Done" },
+          default: { $ref: "#/components/responses/Error" },
+        }
+    delete:
+      operationId: DeleteBackend
+      x-boundary: local
+      x-access: admin
+      x-serialize-backend: true
+      responses:
+        {
+          "204": { $ref: "#/components/responses/Done" },
+          default: { $ref: "#/components/responses/Error" },
+        }
+  /backends/{backend}/unlock:
+    parameters: [{ $ref: "#/components/parameters/Backend" }]
+    get:
+      operationId: MediaItems
+      parameters: [{ $ref: "#/components/parameters/ExpectedSource" }]
+      x-boundary: staged
+      x-access: backend:readonly
+      responses:
+        {
+          "200":
+            {
+              description: Supported checks; does not access the internet,
+              content:
+                {
+                  application/json:
+                    { schema: { type: array, items: { $ref: "#/components/schemas/UnlockItem" } } },
+                },
+            },
+          default: { $ref: "#/components/responses/Error" },
+        }
+    post:
+      operationId: MediaCheck
+      x-boundary: staged
+      x-access: backend:operate
+      parameters: [{ $ref: "#/components/parameters/ExpectedSource" }]
+      requestBody:
+        {
+          required: true,
+          content:
+            {
+              application/json:
+                {
+                  schema:
+                    {
+                      type: object,
+                      required: [name],
+                      properties: { name: { type: string, maxLength: 128 } },
+                    },
+                },
+            },
+        }
+      responses:
+        {
+          "200":
+            {
+              description: Result through the selected kernel,
+              content:
+                { application/json: { schema: { $ref: "#/components/schemas/UnlockItem" } } },
+            },
+          default: { $ref: "#/components/responses/Error" },
+        }
+  /backends/{backend}/ip-info:
+    parameters: [{ $ref: "#/components/parameters/Backend" }]
+    get:
+      operationId: BackendIpInfo
+      x-boundary: staged
+      x-access: backend:readonly
+      parameters: [{ $ref: "#/components/parameters/ExpectedSource" }]
+      responses:
+        {
+          "200":
+            {
+              description: Exit IP and geolocation via the selected kernel proxy,
+              content: { application/json: { schema: { $ref: "#/components/schemas/IpInfo" } } },
+            },
+          default: { $ref: "#/components/responses/Error" },
+        }
+  /backends/{backend}/core:
+    parameters: [{ $ref: "#/components/parameters/Backend" }]
+    post:
+      operationId: CoreOperation
+      x-boundary: staged
+      x-access: backend:readonly
+      parameters: [{ $ref: "#/components/parameters/ExpectedSource" }]
+      requestBody:
+        {
+          required: true,
+          content: { application/json: { schema: { $ref: "#/components/schemas/CoreRequest" } } },
+        }
+      responses:
+        {
+          "200":
+            {
+              description: Native controller JSON response. A compatible mode patch returns ProxyModePatchResult.,
+              content:
+                { application/json: { schema: { $ref: "#/components/schemas/CoreResponse" } } },
+            },
+          "409":
+            {
+              description: A changed or removed source returns controller.reason source_changed. Other conflicts retain their own reason.,
+              content:
+                {
+                  "application/problem+json": { schema: { $ref: "#/components/schemas/Problem" } },
+                },
+            },
+          default: { $ref: "#/components/responses/Error" },
+        }
+  /backends/{backend}/logs:
+    parameters: [{ $ref: "#/components/parameters/Backend" }]
+    delete:
+      operationId: ClearBackendLogs
+      x-boundary: local
+      x-access: backend:operate
+      parameters: [{ $ref: "#/components/parameters/RequiredSource" }]
+      responses:
+        {
+          "204": { $ref: "#/components/responses/Done" },
+          "409":
+            {
+              description: A changed or removed source returns controller.reason source_changed.,
+              content:
+                {
+                  "application/problem+json": { schema: { $ref: "#/components/schemas/Problem" } },
+                },
+            },
+          default: { $ref: "#/components/responses/Error" },
+        }
+  /backends/{backend}/stream/{topic}:
+    parameters:
+      [
+        { $ref: "#/components/parameters/Backend" },
+        {
+          name: topic,
+          in: path,
+          required: true,
+          schema: { type: string, enum: [traffic, memory, connections, logs, events] },
+        },
+      ]
+    get:
+      operationId: Stream
+      x-boundary: stream
+      x-access: backend:readonly
+      parameters:
+        [
+          {
+            in: query,
+            name: sourceVersion,
+            schema: { type: string },
+            description: Optional expected sourceVersion from the backend inventory,
+          },
+          {
+            in: query,
+            name: replay,
+            schema: { type: boolean },
+            description: "When true on logs, replays buffered history as chunked replay frames and enriches live frames with seq and time.",
+          },
+          {
+            in: query,
+            name: ringId,
+            schema: { type: string },
+            description: Log ring identifier returned in replay and live frames. A different ring invalidates the sequence cursor.,
+          },
+          {
+            in: query,
+            name: since,
+            schema: { type: integer, format: int64, minimum: 0 },
+            description: Optional sequence cursor; only replays log entries with seq > since.,
+          },
+          {
+            in: query,
+            name: limit,
+            schema: { type: integer, minimum: 1, maximum: 5000 },
+            description: Optional maximum number of buffered log entries to replay.,
+          },
+          {
+            in: query,
+            name: summary,
+            schema: { type: boolean },
+            description: "When true on connections, emits lightweight aggregate frames (uploadTotal, downloadTotal, connectionCount) instead of the full connection list.",
+          },
+        ]
+      responses:
+        {
+          "101":
+            {
+              description: Native JSON frames. A versioned client receives WebSocket close code 4009 when its controller source changes or disappears. A temporary upstream disconnect after the handshake uses 1013.,
+            },
+          "503":
+            {
+              description: The Mihomo log stream could not establish its upstream connection before upgrading the browser socket.,
+            },
+          default: { $ref: "#/components/responses/Error" },
+        }
+  /node-links:
+    post:
+      operationId: ConvertNodeLinks
+      x-boundary: local
+      x-access: authenticated
+      requestBody:
+        {
+          required: true,
+          content:
+            {
+              application/json:
+                {
+                  schema:
+                    {
+                      type: object,
+                      required: [content],
+                      properties: { content: { type: string } },
+                    },
+                },
+            },
+        }
+      responses:
+        {
+          "200":
+            {
+              description: Parsed by mihomo,
+              content:
+                {
+                  application/json:
+                    {
+                      schema: { type: array, items: { type: object, additionalProperties: true } },
+                    },
+                },
+            },
+          default: { $ref: "#/components/responses/Error" },
+        }
+  /webdav:
+    get:
+      operationId: ReadWebdav
+      x-boundary: local
+      x-access: admin
+      responses:
+        {
+          "200":
+            {
+              description: Password is never returned,
+              content:
+                { application/json: { schema: { $ref: "#/components/schemas/WebdavSettings" } } },
+            },
+          default: { $ref: "#/components/responses/Error" },
+        }
+    put:
+      operationId: SaveWebdav
+      x-boundary: staged
+      x-access: admin
+      requestBody:
+        {
+          required: true,
+          content:
+            { application/json: { schema: { $ref: "#/components/schemas/WebdavSettings" } } },
+        }
+      responses:
+        {
+          "204": { $ref: "#/components/responses/Done" },
+          default: { $ref: "#/components/responses/Error" },
+        }
+    delete:
+      operationId: ClearWebdav
+      x-boundary: local
+      x-access: admin
+      responses:
+        {
+          "204": { $ref: "#/components/responses/Done" },
+          default: { $ref: "#/components/responses/Error" },
+        }
+  /backends/{backend}/webdav/backups:
+    parameters: [{ $ref: "#/components/parameters/Backend" }]
+    get:
+      operationId: RemoteBackups
+      parameters: [{ $ref: "#/components/parameters/ExpectedSource" }]
+      x-boundary: staged
+      x-access: admin
+      responses:
+        {
+          "200":
+            {
+              description: Remote backup history,
+              content:
+                {
+                  application/json:
+                    { schema: { type: array, items: { $ref: "#/components/schemas/BackupInfo" } } },
+                },
+            },
+          default: { $ref: "#/components/responses/Error" },
+        }
+    post:
+      operationId: UploadBackup
+      parameters: [{ $ref: "#/components/parameters/RequiredSource" }]
+      x-boundary: staged
+      x-access: admin
+      responses:
+        {
+          "201":
+            {
+              description: Uploaded,
+              content:
+                { application/json: { schema: { $ref: "#/components/schemas/BackupInfo" } } },
+            },
+          default: { $ref: "#/components/responses/Error" },
+        }
+  /backends/{backend}/webdav/backups/{id}:
+    parameters:
+      [{ $ref: "#/components/parameters/Backend" }, { $ref: "#/components/parameters/Id" }]
+    post:
+      operationId: RestoreRemote
+      parameters: [{ $ref: "#/components/parameters/RequiredSource" }]
+      x-boundary: staged
+      x-access: admin
+      responses:
+        {
+          "204": { $ref: "#/components/responses/Done" },
+          default: { $ref: "#/components/responses/Error" },
+        }
+    delete:
+      operationId: DeleteRemote
+      parameters: [{ $ref: "#/components/parameters/RequiredSource" }]
+      x-boundary: staged
+      x-access: admin
+      responses:
+        {
+          "204": { $ref: "#/components/responses/Done" },
+          default: { $ref: "#/components/responses/Error" },
+        }
+  /panel-snapshots:
+    get:
+      operationId: ListPanelSnapshots
+      x-boundary: local
+      x-access: admin
+      responses:
+        {
+          "200":
+            {
+              description: Complete Hoprism database snapshots in the backup directory,
+              content:
+                {
+                  application/json:
+                    { schema: { type: array, items: { $ref: "#/components/schemas/BackupInfo" } } },
+                },
+            },
+          default: { $ref: "#/components/responses/Error" },
+        }
+    post:
+      operationId: MakePanelSnapshot
+      x-boundary: staged
+      x-access: admin
+      description: No body creates a private snapshot. A SQLite or encrypted .hprm file imports a snapshot without restoring it.
+      parameters: [{ $ref: "#/components/parameters/SnapshotPassphrase" }]
+      requestBody:
+        {
+          required: false,
+          content: { application/octet-stream: { schema: { type: string, format: binary } } },
+        }
+      responses:
+        {
+          "201":
+            {
+              description: Verified snapshot,
+              content:
+                { application/json: { schema: { $ref: "#/components/schemas/BackupInfo" } } },
+            },
+          default: { $ref: "#/components/responses/Error" },
+        }
+  /panel-snapshots/{id}:
+    parameters: [{ $ref: "#/components/parameters/Id" }]
+    get:
+      operationId: ExportPanelSnapshot
+      x-boundary: staged
+      x-access: admin
+      parameters: [{ $ref: "#/components/parameters/SnapshotPassphrase" }]
+      responses:
+        {
+          "200":
+            {
+              description: Sensitive installation backup including credentials (optionally passphrase-encrypted),
+              content: { application/octet-stream: { schema: { type: string, format: binary } } },
+            },
+          default: { $ref: "#/components/responses/Error" },
+        }
+    delete:
+      operationId: DeletePanelSnapshot
+      x-boundary: local
+      x-access: admin
+      responses:
+        {
+          "204": { $ref: "#/components/responses/Done" },
+          default: { $ref: "#/components/responses/Error" },
+        }
+  /panel-snapshots/{id}/restore:
+    parameters: [{ $ref: "#/components/parameters/Id" }]
+    post:
+      operationId: RestorePanelSnapshot
+      x-boundary: restore
+      x-access: admin
+      description: Restore panel data atomically. Never publish to a controller.
+      responses:
+        {
+          "204": { $ref: "#/components/responses/Done" },
+          default: { $ref: "#/components/responses/Error" },
+        }
+  /backends/{backend}/backups:
+    parameters: [{ $ref: "#/components/parameters/Backend" }]
+    get:
+      operationId: ListBackups
+      parameters: [{ $ref: "#/components/parameters/ExpectedSource" }]
+      x-boundary: local
+      x-access: backend:readonly
+      responses:
+        {
+          "200":
+            {
+              description: Local backups,
+              content:
+                {
+                  application/json:
+                    { schema: { type: array, items: { $ref: "#/components/schemas/BackupInfo" } } },
+                },
+            },
+          default: { $ref: "#/components/responses/Error" },
+        }
+    post:
+      operationId: MakeBackup
+      parameters: [{ $ref: "#/components/parameters/RequiredSource" }]
+      x-boundary: staged
+      x-access: backend:operate
+      x-serialize-backend: true
+      requestBody:
+        {
+          required: false,
+          content: { application/json: { schema: { $ref: "#/components/schemas/Archive" } } },
+        }
+      responses:
+        {
+          "201":
+            {
+              description: Created,
+              content:
+                { application/json: { schema: { $ref: "#/components/schemas/BackupInfo" } } },
+            },
+          default: { $ref: "#/components/responses/Error" },
+        }
+  /backends/{backend}/backups/{id}:
+    parameters:
+      [{ $ref: "#/components/parameters/Backend" }, { $ref: "#/components/parameters/Id" }]
+    get:
+      operationId: ExportBackup
+      parameters: [{ $ref: "#/components/parameters/ExpectedSource" }]
+      x-boundary: local
+      x-access: backend:operate
+      responses:
+        {
+          "200":
+            {
+              description: Portable settings and subscriptions; excludes controller and dashboard credentials,
+              content: { application/json: { schema: { $ref: "#/components/schemas/Archive" } } },
+            },
+          default: { $ref: "#/components/responses/Error" },
+        }
+    delete:
+      operationId: DeleteBackup
+      parameters: [{ $ref: "#/components/parameters/RequiredSource" }]
+      x-boundary: local
+      x-access: backend:operate
+      responses:
+        {
+          "204": { $ref: "#/components/responses/Done" },
+          default: { $ref: "#/components/responses/Error" },
+        }
+  /backends/{backend}/backups/verge:
+    parameters: [{ $ref: "#/components/parameters/Backend" }]
+    post:
+      operationId: ImportVergeBackup
+      parameters: [{ $ref: "#/components/parameters/RequiredSource" }]
+      x-boundary: staged
+      x-access: backend:operate
+      description: Stage the subscription library from a Clash Verge Rev ZIP as a local backup. Never activates it or imports host settings.
+      requestBody:
+        {
+          required: true,
+          content: { application/zip: { schema: { type: string, format: binary } } },
+        }
+      responses:
+        {
+          "201":
+            {
+              description: Stored subscription library,
+              content:
+                { application/json: { schema: { $ref: "#/components/schemas/BackupInfo" } } },
+            },
+          default: { $ref: "#/components/responses/Error" },
+        }
+  /backends/{backend}/backups/{id}/verge:
+    parameters:
+      [{ $ref: "#/components/parameters/Backend" }, { $ref: "#/components/parameters/Id" }]
+    get:
+      operationId: ExportVergeBackup
+      parameters: [{ $ref: "#/components/parameters/ExpectedSource" }]
+      x-boundary: local
+      x-access: backend:operate
+      description: ZIP with profiles.yaml and referenced files only. No host settings, controller credentials, or server-only chain state.
+      responses:
+        {
+          "200":
+            {
+              description: Verge subscription library,
+              content: { application/zip: { schema: { type: string, format: binary } } },
+            },
+          default: { $ref: "#/components/responses/Error" },
+        }
+  /backends/{backend}/backups/{id}/restore:
+    parameters:
+      [{ $ref: "#/components/parameters/Backend" }, { $ref: "#/components/parameters/Id" }]
+    post:
+      operationId: RestoreBackup
+      parameters: [{ $ref: "#/components/parameters/RequiredSource" }]
+      x-boundary: staged
+      x-access: backend:operate
+      x-serialize-backend: true
+      responses:
+        {
+          "204": { $ref: "#/components/responses/Done" },
+          default: { $ref: "#/components/responses/Error" },
+        }
+  /backends/{backend}/profiles:
+    parameters: [{ $ref: "#/components/parameters/Backend" }]
+    get:
+      operationId: ListProfiles
+      parameters: [{ $ref: "#/components/parameters/ExpectedSource" }]
+      x-boundary: local
+      x-access: backend:readonly
+      responses:
+        {
+          "200":
+            {
+              description: Saved profiles,
+              content:
+                {
+                  application/json:
+                    { schema: { type: array, items: { $ref: "#/components/schemas/Profile" } } },
+                },
+            },
+          default: { $ref: "#/components/responses/Error" },
+        }
+    post:
+      operationId: ImportProfile
+      x-boundary: staged
+      x-access: backend:operate
+      parameters:
+        [
+          { $ref: "#/components/parameters/RequiredSource" },
+          {
+            in: query,
+            name: via,
+            schema: { type: string, enum: [configured, core] },
+            description: Download route for this import only; not saved as an update preference,
+          },
+        ]
+      requestBody:
+        {
+          required: true,
+          content: { application/json: { schema: { $ref: "#/components/schemas/ProfileInput" } } },
+        }
+      responses:
+        {
+          "201":
+            {
+              description: Saved draft,
+              content: { application/json: { schema: { $ref: "#/components/schemas/Profile" } } },
+            },
+          default: { $ref: "#/components/responses/Error" },
+        }
+  /backends/{backend}/profiles/{id}:
+    parameters:
+      [{ $ref: "#/components/parameters/Backend" }, { $ref: "#/components/parameters/Id" }]
+    get:
+      operationId: ReadProfile
+      parameters: [{ $ref: "#/components/parameters/ExpectedSource" }]
+      x-boundary: local
+      x-access: backend:operate
+      responses:
+        {
+          "200":
+            {
+              description: Editable source (sensitive),
+              content:
+                { application/json: { schema: { $ref: "#/components/schemas/ProfileInput" } } },
+            },
+          default: { $ref: "#/components/responses/Error" },
+        }
+    put:
+      operationId: EditProfile
+      parameters: [{ $ref: "#/components/parameters/RequiredSource" }]
+      x-boundary: staged
+      x-access: backend:operate
+      requestBody:
+        {
+          required: true,
+          content: { application/json: { schema: { $ref: "#/components/schemas/ProfileInput" } } },
+        }
+      responses:
+        {
+          "204": { $ref: "#/components/responses/Done" },
+          default: { $ref: "#/components/responses/Error" },
+        }
+    delete:
+      operationId: DeleteProfile
+      parameters: [{ $ref: "#/components/parameters/RequiredSource" }]
+      x-boundary: local
+      x-access: backend:operate
+      x-serialize-backend: true
+      responses:
+        {
+          "204": { $ref: "#/components/responses/Done" },
+          default: { $ref: "#/components/responses/Error" },
+        }
+  /backends/{backend}/profiles/{id}/refresh:
+    parameters:
+      [{ $ref: "#/components/parameters/Backend" }, { $ref: "#/components/parameters/Id" }]
+    post:
+      operationId: RefreshProfile
+      x-boundary: staged
+      x-access: backend:operate
+      parameters:
+        [
+          { $ref: "#/components/parameters/RequiredSource" },
+          { name: via, in: query, schema: { type: string, enum: [configured, direct, core] } },
+        ]
+      responses:
+        {
+          "204": { $ref: "#/components/responses/Done" },
+          default: { $ref: "#/components/responses/Error" },
+        }
+  /backends/{backend}/profiles/delete:
+    parameters: [{ $ref: "#/components/parameters/Backend" }]
+    post:
+      operationId: DeleteProfiles
+      parameters: [{ $ref: "#/components/parameters/RequiredSource" }]
+      x-boundary: local
+      x-access: backend:operate
+      x-serialize-backend: true
+      description: Delete drafts only. An applied profile or chain member must first be replaced explicitly.
+      requestBody:
+        {
+          required: true,
+          content:
+            {
+              application/json:
+                {
+                  schema: { type: array, minItems: 1, uniqueItems: true, items: { type: string } },
+                },
+            },
+        }
+      responses:
+        {
+          "204": { $ref: "#/components/responses/Done" },
+          default: { $ref: "#/components/responses/Error" },
+        }
+  /backends/{backend}/profiles/order:
+    parameters: [{ $ref: "#/components/parameters/Backend" }]
+    put:
+      operationId: OrderProfiles
+      parameters: [{ $ref: "#/components/parameters/RequiredSource" }]
+      x-boundary: local
+      x-access: backend:operate
+      x-serialize-backend: true
+      description: Save the ordering of exactly the current instance's profiles; never publishes.
+      requestBody:
+        {
+          required: true,
+          content:
+            {
+              application/json:
+                { schema: { type: array, uniqueItems: true, items: { type: string } } },
+            },
+        }
+      responses:
+        {
+          "204": { $ref: "#/components/responses/Done" },
+          default: { $ref: "#/components/responses/Error" },
+        }
+  /backends/{backend}/profiles/{id}/rule-hints:
+    parameters:
+      [{ $ref: "#/components/parameters/Backend" }, { $ref: "#/components/parameters/Id" }]
+    get:
+      operationId: RuleHints
+      parameters: [{ $ref: "#/components/parameters/ExpectedSource" }]
+      x-boundary: local
+      x-access: backend:readonly
+      responses:
+        {
+          "200":
+            {
+              description: Names from the normalized profile after all enhancements,
+              content: { application/json: { schema: { $ref: "#/components/schemas/RuleHints" } } },
+            },
+          default: { $ref: "#/components/responses/Error" },
+        }
+  /backends/{backend}/documents/{kind}/{id}:
+    parameters:
+      [
+        { $ref: "#/components/parameters/Backend" },
+        { name: kind, in: path, required: true, schema: { type: string, enum: [profile, global] } },
+        { $ref: "#/components/parameters/Id" },
+      ]
+    get:
+      operationId: ReadDocument
+      parameters: [{ $ref: "#/components/parameters/ExpectedSource" }]
+      x-boundary: local
+      x-access: backend:operate
+      x-serialize-backend: true
+      responses:
+        {
+          "200":
+            {
+              description: Editable text and content revision,
+              content:
+                { application/json: { schema: { $ref: "#/components/schemas/ProfileDocument" } } },
+            },
+          default: { $ref: "#/components/responses/Error" },
+        }
+    put:
+      operationId: SaveDocument
+      parameters: [{ $ref: "#/components/parameters/RequiredSource" }]
+      x-boundary: staged
+      x-access: backend:operate
+      requestBody:
+        {
+          required: true,
+          content:
+            { application/json: { schema: { $ref: "#/components/schemas/ProfileDocument" } } },
+        }
+      responses:
+        {
+          "200":
+            {
+              description: Saved text and new revision,
+              content:
+                { application/json: { schema: { $ref: "#/components/schemas/ProfileDocument" } } },
+            },
+          "409": { $ref: "#/components/responses/Error" },
+          default: { $ref: "#/components/responses/Error" },
+        }
+  /backends/{backend}/enhancements:
+    parameters: [{ $ref: "#/components/parameters/Backend" }]
+    get:
+      operationId: ReadEnhancements
+      parameters: [{ $ref: "#/components/parameters/ExpectedSource" }]
+      x-boundary: local
+      x-access: backend:readonly
+      responses:
+        {
+          "200":
+            {
+              description: Global profile transformations,
+              content:
+                { application/json: { schema: { $ref: "#/components/schemas/Enhancements" } } },
+            },
+          default: { $ref: "#/components/responses/Error" },
+        }
+    put:
+      operationId: SaveEnhancements
+      parameters: [{ $ref: "#/components/parameters/RequiredSource" }]
+      x-boundary: staged
+      x-access: backend:operate
+      x-serialize-backend: false
+      requestBody:
+        {
+          required: true,
+          content: { application/json: { schema: { $ref: "#/components/schemas/Enhancements" } } },
+        }
+      responses:
+        {
+          "204": { $ref: "#/components/responses/Done" },
+          default: { $ref: "#/components/responses/Error" },
+        }
+  /backends/{backend}/enhancements/console:
+    parameters: [{ $ref: "#/components/parameters/Backend" }]
+    get:
+      operationId: ScriptConsole
+      parameters: [{ $ref: "#/components/parameters/ExpectedSource" }]
+      x-boundary: local
+      x-access: backend:readonly
+      responses:
+        {
+          "200":
+            {
+              description: Last applied global script output for the active profile,
+              content:
+                {
+                  application/json:
+                    {
+                      schema: { type: array, items: { $ref: "#/components/schemas/ScriptEntry" } },
+                    },
+                },
+            },
+          default: { $ref: "#/components/responses/Error" },
+        }
+  /backends/{backend}/profile-settings:
+    parameters: [{ $ref: "#/components/parameters/Backend" }]
+    get:
+      operationId: ReadProfileSettings
+      parameters: [{ $ref: "#/components/parameters/ExpectedSource" }]
+      x-boundary: local
+      x-access: backend:readonly
+      x-serialize-backend: true
+      responses:
+        {
+          "200":
+            {
+              description: Local instance override and active profile DNS draft,
+              content:
+                { application/json: { schema: { $ref: "#/components/schemas/ProfileSettings" } } },
+            },
+          default: { $ref: "#/components/responses/Error" },
+        }
+    patch:
+      operationId: SaveProfileSettings
+      parameters: [{ $ref: "#/components/parameters/RequiredSource" }]
+      x-boundary: local
+      x-access: backend:operate
+      x-serialize-backend: true
+      requestBody:
+        {
+          required: true,
+          content:
+            {
+              application/json: { schema: { $ref: "#/components/schemas/ProfileSettingsChange" } },
+            },
+        }
+      responses:
+        {
+          "200":
+            {
+              description: Saved draft,
+              content:
+                { application/json: { schema: { $ref: "#/components/schemas/ProfileSettings" } } },
+            },
+          default: { $ref: "#/components/responses/Error" },
+        }
+  /backends/{backend}/tun:
+    parameters:
+      [
+        { $ref: "#/components/parameters/Backend" },
+        { $ref: "#/components/parameters/ExpectedSource" },
+      ]
+    get:
+      operationId: ReadTun
+      x-boundary: staged
+      x-access: backend:readonly
+      description: Read TUN state and parameter availability from the selected controller. Never starts a device or changes routes.
+      responses:
+        {
+          "200":
+            {
+              description: Observed state,
+              content: { application/json: { schema: { $ref: "#/components/schemas/TunStatus" } } },
+            },
+          default: { $ref: "#/components/responses/Error" },
+        }
+    put:
+      operationId: SetTun
+      x-boundary: staged
+      x-access: backend:operate
+      description: Set only the requested runtime switch; success requires a matching read-back from the same controller.
+      requestBody:
+        {
+          required: true,
+          content:
+            {
+              application/json:
+                {
+                  schema:
+                    { type: object, required: [enable], properties: { enable: { type: boolean } } },
+                },
+            },
+        }
+      responses:
+        {
+          "200":
+            {
+              description: Verified state,
+              content: { application/json: { schema: { $ref: "#/components/schemas/TunStatus" } } },
+            },
+          default: { $ref: "#/components/responses/Error" },
+        }
+  /backends/{backend}/tun/settings:
+    parameters:
+      [
+        { $ref: "#/components/parameters/Backend" },
+        { $ref: "#/components/parameters/ExpectedSource" },
+      ]
+    get:
+      operationId: ReadTunSettings
+      x-boundary: staged
+      x-access: backend:readonly
+      responses:
+        {
+          "200":
+            {
+              description: Editable runtime TUN fields,
+              content:
+                { application/json: { schema: { $ref: "#/components/schemas/TunSettings" } } },
+            },
+          default: { $ref: "#/components/responses/Error" },
+        }
+    patch:
+      operationId: EditTunSettings
+      x-boundary: staged
+      x-access: backend:operate
+      description: Apply only edited fields to the observed TUN revision. Preserve the current switch and verify the returned settings.
+      requestBody:
+        required: true
+        content:
+          {
+            application/json:
+              {
+                schema:
+                  {
+                    type: object,
+                    required: [revision, changes],
+                    properties:
+                      {
+                        revision: { type: string },
+                        changes: { $ref: "#/components/schemas/TunFields" },
+                      },
+                  },
+              },
+          }
+      responses:
+        {
+          "200":
+            {
+              description: Confirmed runtime TUN settings,
+              content:
+                { application/json: { schema: { $ref: "#/components/schemas/TunSettings" } } },
+            },
+          default: { $ref: "#/components/responses/Error" },
+        }
+  /backends/{backend}/proxy-pac:
+    parameters:
+      [
+        { $ref: "#/components/parameters/Backend" },
+        { $ref: "#/components/parameters/ExpectedSource" },
+      ]
+    get:
+      operationId: ReadProxyPAC
+      x-boundary: local
+      x-access: backend:operate
+      responses:
+        {
+          "200":
+            {
+              description: Instance PAC settings and published URL path,
+              content:
+                { application/json: { schema: { $ref: "#/components/schemas/ProxyPACDocument" } } },
+            },
+          default: { $ref: "#/components/responses/Error" },
+        }
+    put:
+      operationId: PublishProxyPAC
+      parameters: [{ $ref: "#/components/parameters/RequiredSource" }]
+      x-boundary: staged
+      x-access: backend:operate
+      x-serialize-backend: true
+      description: Save the draft and publish the PAC. Editing a publication preserves its URL.
+      requestBody:
+        {
+          required: true,
+          content:
+            { application/json: { schema: { $ref: "#/components/schemas/ProxyPACChange" } } },
+        }
+      responses:
+        {
+          "200":
+            {
+              description: Published PAC settings,
+              content:
+                { application/json: { schema: { $ref: "#/components/schemas/ProxyPACDocument" } } },
+            },
+          default: { $ref: "#/components/responses/Error" },
+        }
+    delete:
+      operationId: RevokeProxyPAC
+      x-boundary: staged
+      x-access: backend:operate
+      x-serialize-backend: true
+      parameters:
+        [
+          { $ref: "#/components/parameters/RequiredSource" },
+          { $ref: "#/components/parameters/ExpectedRevision" },
+        ]
+      description: Revoke the URL and retain its configuration for further editing.
+      responses:
+        {
+          "200":
+            {
+              description: PAC settings after revocation,
+              content:
+                { application/json: { schema: { $ref: "#/components/schemas/ProxyPACDocument" } } },
+            },
+          default: { $ref: "#/components/responses/Error" },
+        }
+  /backends/{backend}/proxy-pac/preview:
+    parameters:
+      [
+        { $ref: "#/components/parameters/Backend" },
+        { $ref: "#/components/parameters/RequiredSource" },
+      ]
+    post:
+      operationId: PreviewProxyPAC
+      x-boundary: staged
+      x-access: backend:operate
+      description: Generate and validate script source without executing or publishing it.
+      requestBody:
+        {
+          required: true,
+          content: { application/json: { schema: { $ref: "#/components/schemas/ProxyPACDraft" } } },
+        }
+      responses:
+        {
+          "200":
+            {
+              description: Generated PAC source,
+              content:
+                {
+                  application/json:
+                    {
+                      schema:
+                        { type: object, required: [text], properties: { text: { type: string } } },
+                    },
+                },
+            },
+          default: { $ref: "#/components/responses/Error" },
+        }
+  /backends/{backend}/proxy-pac/{token}/proxy.pac:
+    parameters:
+      [
+        { $ref: "#/components/parameters/Backend" },
+        {
+          in: path,
+          name: token,
+          required: true,
+          schema: { type: string, minLength: 48, maxLength: 48 },
+        },
+      ]
+    get:
+      operationId: ServeProxyPAC
+      x-boundary: local
+      x-access: public
+      description: Retrieve a published PAC using its revocable, instance-scoped URL.
+      responses:
+        {
+          "200":
+            {
+              description: PAC script,
+              content: { application/x-ns-proxy-autoconfig: { schema: { type: string } } },
+            },
+          default: { $ref: "#/components/responses/Error" },
+        }
+  /backends/{backend}/proxy-group-order:
+    parameters:
+      [
+        { $ref: "#/components/parameters/Backend" },
+        { $ref: "#/components/parameters/ExpectedSource" },
+      ]
+    get:
+      operationId: ProxyGroupOrder
+      x-boundary: staged
+      x-access: backend:readonly
+      x-serialize-backend: true
+      responses:
+        {
+          "200":
+            {
+              description: Proxy group order from the controller or a matching configuration source. An empty list means the order is unavailable.,
+              content: { application/json: { schema: { type: array, items: { type: string } } } },
+            },
+          default: { $ref: "#/components/responses/Error" },
+        }
+  /backends/{backend}/export/config.yaml:
+    parameters:
+      [
+        { $ref: "#/components/parameters/Backend" },
+        { $ref: "#/components/parameters/ExpectedSource" },
+      ]
+    get:
+      operationId: ExportMihomo
+      x-boundary: staged
+      x-access: backend:readonly
+      x-serialize-backend: true
+      description: Download the portable effective configuration for this instance; never reconstruct an unknown remote boot file from runtime summaries.
+      responses:
+        {
+          "200":
+            {
+              description: Sensitive standalone Mihomo configuration,
+              content: { application/yaml: { schema: { type: string } } },
+            },
+          default: { $ref: "#/components/responses/Error" },
+        }
+  /backends/{backend}/runtime-profile:
+    parameters:
+      [
+        { $ref: "#/components/parameters/Backend" },
+        { $ref: "#/components/parameters/ExpectedSource" },
+      ]
+    get:
+      operationId: RuntimeProfile
+      x-boundary: staged
+      x-access: backend:readonly
+      x-serialize-backend: true
+      responses:
+        {
+          "200":
+            {
+              description: Verified native subscription sections and public runtime settings. May include outbound and provider credentials. Host authentication and controller secrets are excluded.,
+              content: { application/json: { schema: { type: string } } },
+            },
+          default: { $ref: "#/components/responses/Error" },
+        }
+  /backends/{backend}/rule-source:
+    parameters:
+      [
+        { $ref: "#/components/parameters/Backend" },
+        { $ref: "#/components/parameters/ExpectedSource" },
+      ]
+    get:
+      operationId: ReadRuleSource
+      x-boundary: local
+      x-access: backend:readonly
+      responses:
+        {
+          "200":
+            {
+              description: "Ordered rules from an editable active local profile, never the rest of the subscription",
+              content:
+                { application/json: { schema: { $ref: "#/components/schemas/RuleSource" } } },
+            },
+          default: { $ref: "#/components/responses/Error" },
+        }
+    patch:
+      operationId: ChangeSourceRule
+      parameters: [{ $ref: "#/components/parameters/RequiredSource" }]
+      x-boundary: staged
+      x-access: backend:operate
+      x-serialize-backend: true
+      requestBody:
+        {
+          required: true,
+          content:
+            { application/json: { schema: { $ref: "#/components/schemas/SourceRuleChange" } } },
+        }
+      responses:
+        {
+          "204": { $ref: "#/components/responses/Done" },
+          default: { $ref: "#/components/responses/Error" },
+        }
+  /backends/{backend}/baseline:
+    parameters:
+      [
+        { $ref: "#/components/parameters/Backend" },
+        { $ref: "#/components/parameters/RequiredSource" },
+        { $ref: "#/components/parameters/ExpectedRevision" },
+      ]
+    put:
+      operationId: SaveBaseline
+      x-boundary: staged
+      x-access: backend:operate
+      x-serialize-backend: true
+      description: Save the operator-supplied complete boot document locally, without contacting the controller to apply it.
+      requestBody:
+        {
+          required: true,
+          content:
+            {
+              application/json:
+                {
+                  schema:
+                    {
+                      type: object,
+                      required: [content],
+                      properties: { content: { type: string } },
+                    },
+                },
+            },
+        }
+      responses:
+        {
+          "204": { $ref: "#/components/responses/Done" },
+          default: { $ref: "#/components/responses/Error" },
+        }
+  /backends/{backend}/state:
+    parameters: [{ $ref: "#/components/parameters/Backend" }]
+    get:
+      operationId: ReadState
+      parameters: [{ $ref: "#/components/parameters/ExpectedSource" }]
+      x-boundary: staged
+      x-access: backend:readonly
+      x-serialize-backend: true
+      responses:
+        {
+          "200":
+            {
+              description: Last committed activation,
+              content: { application/json: { schema: { $ref: "#/components/schemas/State" } } },
+            },
+          default: { $ref: "#/components/responses/Error" },
+        }
+    put:
+      operationId: Activate
+      x-boundary: staged
+      x-access: backend:operate
+      x-serialize-backend: true
+      parameters: [{ $ref: "#/components/parameters/RequiredSource" }]
+      requestBody:
+        {
+          required: true,
+          content: { application/json: { schema: { $ref: "#/components/schemas/Activation" } } },
+        }
+      responses:
+        {
+          "200":
+            {
+              description: Verified activation,
+              content: { application/json: { schema: { $ref: "#/components/schemas/State" } } },
+            },
+          default: { $ref: "#/components/responses/Error" },
+        }
+  /backends/{backend}/state/preview:
+    parameters: [{ $ref: "#/components/parameters/Backend" }]
+    post:
+      operationId: PreviewActivation
+      x-boundary: staged
+      x-access: backend:operate
+      x-serialize-backend: true
+      description: Compute a read-only YAML diff between the confirmed running configuration and the candidate activation without writing to the controller or database.
+      parameters: [{ $ref: "#/components/parameters/RequiredSource" }]
+      requestBody:
+        {
+          required: true,
+          content: { application/json: { schema: { $ref: "#/components/schemas/Activation" } } },
+        }
+      responses:
+        {
+          "200":
+            {
+              description: Redacted configuration diff preview,
+              content:
+                {
+                  application/json: { schema: { $ref: "#/components/schemas/PublicationPreview" } },
+                },
+            },
+          default: { $ref: "#/components/responses/Error" },
+        }
+  /backends/{backend}/state/restore:
+    parameters:
+      - { $ref: "#/components/parameters/Backend" }
+      - { $ref: "#/components/parameters/RequiredSource" }
+      - { $ref: "#/components/parameters/ExpectedRevision" }
+    post:
+      operationId: RestorePublished
+      x-boundary: staged
+      x-access: backend:operate
+      x-serialize-backend: true
+      description: Restore the last confirmed published configuration when the managed core has reverted cleanly to its verified startup baseline (revertedToBaseline is true).
+      responses:
+        {
+          "200":
+            {
+              description: Verified restoration,
+              content: { application/json: { schema: { $ref: "#/components/schemas/State" } } },
+            },
+          default: { $ref: "#/components/responses/Error" },
+        }
+  /backends/{backend}/revisions:
+    parameters: [{ $ref: "#/components/parameters/Backend" }]
+    get:
+      operationId: Revisions
+      parameters: [{ $ref: "#/components/parameters/ExpectedSource" }]
+      x-boundary: local
+      x-access: backend:readonly
+      responses:
+        {
+          "200":
+            {
+              description: Restorable versions,
+              content:
+                {
+                  application/json:
+                    { schema: { type: array, items: { $ref: "#/components/schemas/Revision" } } },
+                },
+            },
+          default: { $ref: "#/components/responses/Error" },
+        }
+  /backends/{backend}/revisions/{id}:
+    parameters:
+      [{ $ref: "#/components/parameters/Backend" }, { $ref: "#/components/parameters/Id" }]
+    post:
+      operationId: RestoreRevision
+      x-boundary: staged
+      x-access: backend:operate
+      x-serialize-backend: true
+      parameters:
+        [
+          { $ref: "#/components/parameters/RequiredSource" },
+          { $ref: "#/components/parameters/ExpectedRevision" },
+        ]
+      responses:
+        {
+          "204": { $ref: "#/components/responses/Done" },
+          default: { $ref: "#/components/responses/Error" },
+        }
+  /backends/{backend}/revisions/{id}/preview:
+    parameters:
+      [{ $ref: "#/components/parameters/Backend" }, { $ref: "#/components/parameters/Id" }]
+    get:
+      operationId: PreviewRevision
+      x-boundary: staged
+      x-access: backend:readonly
+      x-serialize-backend: true
+      description: Compute a read-only YAML diff between the confirmed running configuration and a stored historical revision without writing to the controller.
+      parameters:
+        [
+          { $ref: "#/components/parameters/RequiredSource" },
+          { $ref: "#/components/parameters/ExpectedRevision" },
+        ]
+      responses:
+        {
+          "200":
+            {
+              description: Redacted configuration diff preview,
+              content:
+                {
+                  application/json: { schema: { $ref: "#/components/schemas/PublicationPreview" } },
+                },
+            },
+          default: { $ref: "#/components/responses/Error" },
+        }
+  /settings:
+    get:
+      operationId: ReadSettings
+      x-boundary: local
+      x-access: authenticated
+      responses:
+        {
+          "200":
+            {
+              description: Shared dashboard preferences,
+              content:
+                { application/json: { schema: { $ref: "#/components/schemas/Preferences" } } },
+            },
+          default: { $ref: "#/components/responses/Error" },
+        }
+    put:
+      operationId: WriteSettings
+      x-boundary: local
+      x-access: authenticated
+      description: Replace the full document, for explicit imports only.
+      requestBody:
+        {
+          required: true,
+          content: { application/json: { schema: { $ref: "#/components/schemas/Preferences" } } },
+        }
+      responses:
+        {
+          "204": { $ref: "#/components/responses/Done" },
+          default: { $ref: "#/components/responses/Error" },
+        }
+    patch:
+      operationId: UpdateSettings
+      x-boundary: local
+      x-access: authenticated
+      description: Atomically merge edited preferences (RFC 7396). A multipart request also assigns an uploaded image to one group. The 64 KiB preference limit applies to the JSON, excluding image bytes.
+      requestBody:
+        required: true
+        content:
+          application/json: { schema: { $ref: "#/components/schemas/Preferences" } }
+          multipart/form-data: { schema: { $ref: "#/components/schemas/GroupIconUpload" } }
+      responses:
+        {
+          "204": { $ref: "#/components/responses/Done" },
+          default: { $ref: "#/components/responses/Error" },
+        }
+  /group-icons/{digest}:
+    get:
+      operationId: GetGroupIcon
+      x-boundary: local
+      x-access: authenticated
+      parameters:
+        [
+          {
+            in: path,
+            name: digest,
+            required: true,
+            schema: { type: string, pattern: "^[0-9a-f]{64}$" },
+          },
+        ]
+      responses:
+        "200":
+          description: Original image bytes identified by SHA-256.
+          headers:
+            ETag: { schema: { type: string } }
+            Cache-Control: { schema: { type: string } }
+          content: { "image/*": { schema: { type: string, format: binary } } }
+        "304": { description: The cached image matches. }
+        default: { $ref: "#/components/responses/Error" }
+components:
+  parameters:
+    ExpectedRevision:
+      {
+        in: header,
+        name: X-Hoprism-Revision,
+        required: true,
+        schema: { type: string },
+        description: Opaque version returned by GET state for this instance,
+      }
+    Backend:
+      { in: path, name: backend, required: true, x-go-name: BackendID, schema: { type: string } }
+    RequiredSource:
+      in: header
+      name: X-Hoprism-Source
+      required: true
+      schema: { type: string, minLength: 1 }
+      description: The selected backend's sourceVersion. Missing values return 428 and stale values return 409.
+    ExpectedSource:
+      {
+        in: header,
+        name: X-Hoprism-Source,
+        schema: { type: string },
+        description: Optional expected sourceVersion. A changed or removed source returns HTTP 409 with controller.reason source_changed.,
+      }
+    Id: { in: path, name: id, required: true, schema: { type: string } }
+    SnapshotPassphrase:
+      {
+        in: header,
+        name: X-Hoprism-Snapshot-Passphrase,
+        schema: { type: string, maxLength: 512 },
+        description: Optional passphrase to encrypt exported snapshots or decrypt uploaded .hprm snapshots.,
+      }
+  responses:
+    Done: { description: Success }
+    Error:
+      {
+        description: Operation failed,
+        content:
+          { "application/problem+json": { schema: { $ref: "#/components/schemas/Problem" } } },
+      }
+  schemas:
+    UserRole:
+      type: string
+      enum: [admin, user]
+    BackendScope:
+      type: string
+      enum: [all, selected]
+    BackendPermission:
+      type: string
+      enum: [readonly, operate]
+    SessionUser:
+      type: object
+      required:
+        [id, username, displayName, role, backendScope, defaultPermission, backendPermissions]
+      properties:
+        id: { type: string }
+        username: { type: string }
+        displayName: { type: string }
+        role: { $ref: "#/components/schemas/UserRole" }
+        backendScope: { $ref: "#/components/schemas/BackendScope" }
+        defaultPermission: { $ref: "#/components/schemas/BackendPermission" }
+        backendPermissions:
+          type: object
+          additionalProperties: { $ref: "#/components/schemas/BackendPermission" }
+    AuthSession:
+      type: object
+      required: [setupRequired, authenticated]
+      properties:
+        setupRequired: { type: boolean }
+        authenticated: { type: boolean }
+        user: { $ref: "#/components/schemas/SessionUser" }
+    AuthSetupRequest:
+      type: object
+      required: [username, password]
+      properties:
+        username: { type: string, minLength: 2, maxLength: 32 }
+        displayName: { type: string, maxLength: 64 }
+        password: { type: string, minLength: 8, maxLength: 1024 }
+    AuthLoginRequest:
+      type: object
+      required: [username, password]
+      properties:
+        username: { type: string, maxLength: 64 }
+        password: { type: string, maxLength: 1024 }
+    UserRecord:
+      type: object
+      required:
+        [
+          id,
+          username,
+          displayName,
+          role,
+          backendScope,
+          defaultPermission,
+          backendPermissions,
+          disabled,
+          createdAt,
+          updatedAt,
+          lastLoginAt,
+        ]
+      properties:
+        id: { type: string }
+        username: { type: string }
+        displayName: { type: string }
+        role: { $ref: "#/components/schemas/UserRole" }
+        backendScope: { $ref: "#/components/schemas/BackendScope" }
+        defaultPermission: { $ref: "#/components/schemas/BackendPermission" }
+        backendPermissions:
+          type: object
+          additionalProperties: { $ref: "#/components/schemas/BackendPermission" }
+        disabled: { type: boolean }
+        createdAt: { type: string }
+        updatedAt: { type: string }
+        lastLoginAt: { type: string }
+    CreateUserRequest:
+      type: object
+      required: [username, password, role, backendScope]
+      properties:
+        username: { type: string, minLength: 2, maxLength: 32 }
+        displayName: { type: string, maxLength: 64 }
+        password: { type: string, minLength: 8, maxLength: 1024 }
+        role: { $ref: "#/components/schemas/UserRole" }
+        backendScope: { $ref: "#/components/schemas/BackendScope" }
+        defaultPermission: { $ref: "#/components/schemas/BackendPermission" }
+        backendPermissions:
+          type: object
+          additionalProperties: { $ref: "#/components/schemas/BackendPermission" }
+        disabled: { type: boolean }
+    UpdateUserRequest:
+      type: object
+      properties:
+        displayName: { type: string, maxLength: 64 }
+        role: { $ref: "#/components/schemas/UserRole" }
+        backendScope: { $ref: "#/components/schemas/BackendScope" }
+        defaultPermission: { $ref: "#/components/schemas/BackendPermission" }
+        backendPermissions:
+          type: object
+          additionalProperties: { $ref: "#/components/schemas/BackendPermission" }
+        disabled: { type: boolean }
+    AuditLogEntry:
+      type: object
+      required: [id, ts, actor, ip, action, backendId, target, result, detail]
+      properties:
+        id: { type: integer, format: int64 }
+        ts: { type: string }
+        actor: { type: string }
+        ip: { type: string }
+        action: { type: string }
+        backendId: { type: string }
+        target: { type: string }
+        result: { type: string }
+        detail: { type: string }
+    BackendHealth:
+      type: object
+      required:
+        [
+          id,
+          name,
+          kind,
+          sourceVersion,
+          managed,
+          reachable,
+          latencyMs,
+          syncStatus,
+          pendingChanges,
+          profileCount,
+          expiringSoonCount,
+          refreshErrorCount,
+        ]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        kind: { type: string }
+        sourceVersion: { type: string }
+        managed: { type: boolean }
+        reachable: { type: boolean }
+        latencyMs: { type: integer }
+        coreVersion: { type: string }
+        mode: { type: string }
+        syncStatus: { type: string }
+        revertedToBaseline: { type: boolean }
+        autoRestoreOnRestart: { type: boolean }
+        pendingChanges: { type: boolean }
+        profileCount: { type: integer }
+        expiringSoonCount: { type: integer }
+        refreshErrorCount: { type: integer }
+        error: { type: string }
+    WebhookSettings:
+      type: object
+      required:
+        [
+          enabled,
+          template,
+          hasUrl,
+          hasSecret,
+          onRefreshError,
+          expireWarningDays,
+          quotaWarningPercent,
+        ]
+      properties:
+        enabled: { type: boolean }
+        template: { type: string, enum: [generic, bark, telegram, feishu, discord] }
+        hasUrl: { type: boolean }
+        host: { type: string }
+        hasSecret: { type: boolean }
+        onRefreshError: { type: boolean }
+        expireWarningDays: { type: integer, minimum: 0, maximum: 90 }
+        quotaWarningPercent: { type: integer, minimum: 0, maximum: 100 }
+    WebhookSettingsInput:
+      type: object
+      required: [enabled, template, onRefreshError, expireWarningDays, quotaWarningPercent]
+      properties:
+        enabled: { type: boolean }
+        template: { type: string, enum: [generic, bark, telegram, feishu, discord] }
+        url: { type: string, maxLength: 2048, writeOnly: true }
+        secret: { type: string, maxLength: 512, writeOnly: true }
+        clearSecret: { type: boolean }
+        onRefreshError: { type: boolean }
+        expireWarningDays: { type: integer, minimum: 0, maximum: 90 }
+        quotaWarningPercent: { type: integer, minimum: 0, maximum: 100 }
+    GeoIPStatus:
+      type: object
+      required:
+        [
+          source,
+          countries,
+          ipv4Ranges,
+          ipv6Ranges,
+          sizeBytes,
+          sha256,
+          defaultIpv4Url,
+          defaultIpv6Url,
+        ]
+      properties:
+        source: { type: string, enum: [embedded, custom] }
+        countries: { type: integer }
+        ipv4Ranges: { type: integer }
+        ipv6Ranges: { type: integer }
+        sizeBytes: { type: integer, format: int64 }
+        sha256: { type: string }
+        updatedAt: { type: string }
+        ipv4Url: { type: string }
+        ipv6Url: { type: string }
+        defaultIpv4Url: { type: string }
+        defaultIpv6Url: { type: string }
+    GeoIPUpdateInput:
+      type: object
+      properties:
+        ipv4Url: { type: string, maxLength: 2048 }
+        ipv6Url: { type: string, maxLength: 2048 }
+    GeoIPUpload:
+      type: object
+      required: [file]
+      properties:
+        file: { type: string, format: binary }
+    GeoIPLookupResult:
+      type: object
+      required: [ip, public]
+      properties:
+        ip: { type: string }
+        public: { type: boolean }
+        country: { type: string }
+    MetricsHistoryPoint:
+      type: object
+      required: [ts, upBytes, downBytes, upChecks, totalChecks]
+      properties:
+        ts: { type: integer, format: int64 }
+        upBytes: { type: integer, format: int64 }
+        downBytes: { type: integer, format: int64 }
+        upChecks: { type: integer, format: int64 }
+        totalChecks: { type: integer, format: int64 }
+        availability: { type: number }
+    ProxyPACDraft:
+      type: object
+      required: [proxy, bypass, script]
+      properties:
+        proxy:
+          {
+            type: string,
+            maxLength: 300,
+            description: HTTP or SOCKS5 proxy URL with an explicit port and no credentials,
+          }
+        mixedPort:
+          {
+            type: boolean,
+            x-go-type-skip-optional-pointer: true,
+            description: The HTTP URL identifies the instance's mixed HTTP and SOCKS5 listener. An empty script uses the built-in default bypass rules for this listener.,
+          }
+        bypass: { type: array, maxItems: 128, items: { type: string, maxLength: 255 } }
+        script:
+          {
+            type: string,
+            maxLength: 65536,
+            description: "Optional complete PAC script with a top-level FindProxyForURL function or a legacy function body. Supports %proxy_host% and %mixed-port% substitutions from the explicit proxy URL.",
+          }
+    ProxyPACDocument:
+      type: object
+      required: [revision, draft, defaultScripts]
+      properties:
+        revision: { type: string }
+        draft: { $ref: "#/components/schemas/ProxyPACDraft" }
+        defaultScripts:
+          type: object
+          required: [mixed, http, socks5]
+          properties:
+            mixed: { type: string }
+            http: { type: string }
+            socks5: { type: string }
+        path: { type: string, description: Present while a PAC URL is published }
+    ProxyPACChange:
+      type: object
+      required: [revision, draft]
+      properties:
+        revision: { type: string }
+        draft: { $ref: "#/components/schemas/ProxyPACDraft" }
+    RuleHints:
+      type: object
+      required: [groups, ruleSets, subRules, proxyProviders]
+      properties:
+        {
+          groups: { type: array, items: { type: string } },
+          ruleSets: { type: array, items: { type: string } },
+          subRules: { type: array, items: { type: string } },
+          proxyProviders: { type: array, items: { type: string } },
+        }
+    ProfileDocument:
+      type: object
+      required: [text, revision]
+      properties: { text: { type: string }, revision: { type: string } }
+    Problem:
+      type: object
+      required: [type, title, status, detail]
+      properties:
+        {
+          type:
+            {
+              type: string,
+              description: "URI reference identifying the problem type (defaults to about:blank)",
+            },
+          title: { type: string, description: "Short human-readable summary of the problem type" },
+          status: { type: integer, description: "HTTP status code generated for this occurrence" },
+          detail:
+            { type: string, description: "Human-readable explanation specific to this occurrence" },
+          instance:
+            {
+              type: string,
+              description: "Optional request ID or URI reference for this occurrence",
+            },
+          field:
+            {
+              type: string,
+              description: "Optional input field name associated with a validation failure",
+            },
+          code: { type: string, description: "Optional machine-readable error code" },
+          source: { $ref: "#/components/schemas/SourceFailure" },
+          controller: { $ref: "#/components/schemas/ControllerFailure" },
+        }
+    ControllerFailure:
+      type: object
+      required: [reason]
+      properties:
+        reason:
+          type: string
+          enum:
+            [
+              unreachable,
+              authentication,
+              not_found,
+              probe_timeout,
+              probe_failed,
+              bad_response,
+              upstream_http,
+              source_changed,
+            ]
+          x-enum-varnames:
+            [
+              CoreUnreachable,
+              CoreAuth,
+              CoreNotFound,
+              ProbeTimeout,
+              ProbeFailed,
+              CoreBadResponse,
+              CoreHTTP,
+              CoreSourceChanged,
+            ]
+        status:
+          {
+            type: integer,
+            description: HTTP status actually received from the upstream controller; absent on transport failure,
+          }
+    SourceFailure:
+      type: object
+      required: [reason, host]
+      properties:
+        reason:
+          type: string
+          enum:
+            [
+              fake_ip,
+              private_address,
+              dns,
+              connect,
+              timeout,
+              tls,
+              redirect,
+              proxy,
+              http_status,
+              invalid_content,
+              too_large,
+              invalid_url,
+            ]
+          x-enum-varnames:
+            [
+              SourceFakeIP,
+              SourcePrivate,
+              SourceDNS,
+              SourceConnect,
+              SourceTimeout,
+              SourceTLS,
+              SourceRedirect,
+              SourceProxy,
+              SourceHTTP,
+              SourceContent,
+              SourceTooLarge,
+              SourceURL,
+            ]
+        host: { type: string, description: Hostname only; empty if no valid hostname }
+        status: { type: integer, description: HTTP status received from the subscription server }
+    SystemInfo:
+      type: object
+      required: [osInfo, platform, arch, runtimeMode, startedAt, version, backendCount, dbSizeBytes]
+      properties:
+        osInfo: { type: string }
+        platform: { type: string }
+        arch: { type: string }
+        runtimeMode: { type: string, enum: [container, native] }
+        startedAt: { type: string, format: date-time }
+        version: { type: string }
+        backendCount: { type: integer }
+        userCount: { type: integer }
+        dbSizeBytes: { type: integer, format: int64 }
+        lastBackupAt: { type: string, format: date-time }
+    SystemBuildInfo:
+      type: object
+      required: [version, commit, buildTime, buildType, platform, arch]
+      properties:
+        version: { type: string }
+        commit: { type: string }
+        buildTime: { type: string }
+        buildType: { type: string }
+        platform: { type: string }
+        arch: { type: string }
+    SystemReleaseAsset:
+      type: object
+      required: [name, size]
+      properties:
+        name: { type: string }
+        size: { type: integer, format: int64 }
+    SystemReleaseInfo:
+      type: object
+      required: [tagName, version, name, body, publishedAt, htmlUrl, assets]
+      properties:
+        tagName: { type: string }
+        version: { type: string }
+        name: { type: string }
+        body: { type: string }
+        publishedAt: { type: string }
+        htmlUrl: { type: string }
+        assets:
+          type: array
+          items: { $ref: "#/components/schemas/SystemReleaseAsset" }
+    SystemUpdateInfo:
+      type: object
+      required:
+        [
+          currentVersion,
+          latestVersion,
+          channel,
+          hasUpdate,
+          checkSucceeded,
+          deployment,
+          updateMode,
+          restartMode,
+          updateSupported,
+          cached,
+          build,
+        ]
+      properties:
+        currentVersion: { type: string }
+        latestVersion: { type: string }
+        channel: { type: string, enum: [stable, rc] }
+        hasUpdate: { type: boolean }
+        checkSucceeded: { type: boolean }
+        deployment: { type: string, enum: [container, native, source] }
+        updateMode:
+          { type: string, enum: [in-app-binary, docker-compose, native-manual, source-manual] }
+        restartMode: { type: string, enum: [automatic, manual] }
+        updateSupported: { type: boolean }
+        unsupportedReason: { type: string }
+        unsupportedReasonCode: { type: string }
+        unsupportedReasonEn: { type: string }
+        unsupportedReasonParams:
+          type: object
+          additionalProperties: { type: string }
+        releaseInfo: { $ref: "#/components/schemas/SystemReleaseInfo" }
+        cached: { type: boolean }
+        lastCheckedAt: { type: string }
+        lastAttemptedAt: { type: string }
+        warning: { type: string }
+        warningCode: { type: string }
+        warningEn: { type: string }
+        warningParams:
+          type: object
+          additionalProperties: { type: string }
+        build: { $ref: "#/components/schemas/SystemBuildInfo" }
+    SystemUpdateProgress:
+      type: object
+      required: [downloadedBytes, totalBytes, percent]
+      properties:
+        downloadedBytes: { type: integer, format: int64 }
+        totalBytes: { type: integer, format: int64 }
+        percent: { type: integer }
+    SystemUpdateOperationError:
+      type: object
+      required: [code, message]
+      properties:
+        code: { type: string }
+        message: { type: string }
+        enMessage: { type: string }
+        params:
+          type: object
+          additionalProperties: { type: string }
+    SystemUpdateOperation:
+      type: object
+      required: [id, action, status, stage, currentVersion, startedAt, updatedAt, needsRestart]
+      properties:
+        id: { type: string }
+        action: { type: string, enum: [update, rollback] }
+        status: { type: string, enum: [running, succeeded, failed] }
+        stage:
+          {
+            type: string,
+            enum: [checking, downloading, verifying, installing, restart-pending, completed],
+          }
+        currentVersion: { type: string }
+        targetVersion: { type: string }
+        progress: { $ref: "#/components/schemas/SystemUpdateProgress" }
+        startedAt: { type: string }
+        updatedAt: { type: string }
+        finishedAt: { type: string }
+        needsRestart: { type: boolean }
+        error: { $ref: "#/components/schemas/SystemUpdateOperationError" }
+    SystemRollbackVersion:
+      type: object
+      required: [version, source]
+      properties:
+        version: { type: string }
+        source: { type: string, enum: [backup, image] }
+        createdAt: { type: string }
+        sizeBytes: { type: integer, format: int64 }
+        sha256: { type: string }
+        dbSchemaVersion: { type: integer }
+        schemaCompatible: { type: boolean }
+        schemaCompatibility:
+          type: string
+          enum: [compatible, incompatible, unknown]
+    SystemUpdateStatus:
+      type: object
+      required: [rollbackVersions]
+      properties:
+        operation: { $ref: "#/components/schemas/SystemUpdateOperation" }
+        rollbackVersions:
+          type: array
+          items: { $ref: "#/components/schemas/SystemRollbackVersion" }
+    SystemUpdateRollbackInput:
+      type: object
+      additionalProperties: false
+      required: [version]
+      properties:
+        version: { type: string, minLength: 1, maxLength: 128 }
+    SystemUpdateRestartResponse:
+      type: object
+      required: [restarting]
+      properties:
+        restarting: { type: boolean }
+    Workspace:
+      type: object
+      required: [suggestedUrl, trustedSourceHosts, fakeIPHosts]
+      properties:
+        {
+          suggestedUrl: { type: string },
+          trustedSourceHosts: { type: array, items: { type: string } },
+          fakeIPHosts: { type: array, items: { type: string } },
+        }
+    Backend:
+      type: object
+      required: [id, name, kind, managed, removable, sourceVersion]
+      properties:
+        {
+          id: { type: string },
+          name: { type: string },
+          kind: { type: string },
+          managed: { type: boolean },
+          removable: { type: boolean },
+          autoRestoreOnRestart:
+            {
+              type: boolean,
+              description: Opt-in automatic restoration of the last confirmed publication when a managed core restarts cleanly back to its verified startup baseline.,
+            },
+          sourceVersion:
+            {
+              type: string,
+              readOnly: true,
+              x-go-type-skip-optional-pointer: true,
+              description: Opaque persistent identifier for the current address and credentials. Renaming a backend preserves it.,
+            },
+        }
+    BackendInput:
+      type: object
+      required: [name, url, kind]
+      properties:
+        name: { type: string }
+        url: { type: string }
+        kind: { type: string }
+        secret: { type: string, writeOnly: true }
+        username: { type: string, description: Optional dae password-mode account }
+        mixedProxyAddress:
+          type: string
+          description: Client-reachable mixed proxy host and port, with brackets around IPv6. An empty string clears the override. Omission keeps the saved address only while the controller URL, type and credentials are unchanged.
+        autoRestoreOnRestart:
+          type: boolean
+          description: Opt-in automatic restoration of the last confirmed publication when a managed Mihomo core restarts cleanly back to its verified startup baseline.
+    TunStatus:
+      type: object
+      required: [enabled, availability, settingsAvailable, message]
+      properties:
+        enabled:
+          {
+            type: boolean,
+            description: Actual running state reported by this controller; absent/nonboolean tun.enable is not support.,
+          }
+        settingsAvailable:
+          { type: boolean, description: This Mihomo controller returned editable TUN parameters. }
+        availability:
+          type: string
+          enum: [ready, blocked, unknown, unsupported]
+          x-enum-varnames: [TunReady, TunBlocked, TunUnknown, TunUnsupported]
+        message:
+          { type: string, description: Safe explanation suitable for showing next to the switch. }
+    TunFields:
+      type: object
+      additionalProperties: false
+      properties:
+        stack: { type: string }
+        device: { type: string }
+        mtu: { type: integer, minimum: 0, maximum: 65535 }
+        dns-mode: { type: string }
+        dns-hijack: { type: array, items: { type: string } }
+        auto-route: { type: boolean }
+        auto-redirect: { type: boolean }
+        strict-route: { type: boolean }
+        auto-detect-interface: { type: boolean }
+        route-exclude-address: { type: array, items: { type: string } }
+    TunSettings:
+      type: object
+      required: [enabled, revision, fields]
+      properties:
+        enabled: { type: boolean }
+        revision: { type: string }
+        fields: { $ref: "#/components/schemas/TunFields" }
+    CoreResponse:
+      description: Operation-specific controller document. An empty upstream body is returned as an empty JSON object.
+      anyOf:
+        - { type: object, additionalProperties: true }
+        - { type: array, items: { type: object, additionalProperties: true } }
+        - { type: string }
+        - { type: number }
+        - { type: boolean }
+    CoreRequest:
+      type: object
+      required: [op]
+      properties:
+        {
+          op:
+            {
+              type: string,
+              x-go-type: string,
+              enum:
+                [
+                  block,
+                  capabilities,
+                  close,
+                  closeAll,
+                  closeFiltered,
+                  config,
+                  connections,
+                  createNode,
+                  createProvider,
+                  createSource,
+                  datapath,
+                  delay,
+                  deleteDNS,
+                  deleteDNSName,
+                  deleteNode,
+                  deleteProvider,
+                  disableRules,
+                  dns,
+                  dnsCache,
+                  dnsLog,
+                  dnsRules,
+                  flow,
+                  flows,
+                  flushDNS,
+                  flushFakeIP,
+                  flushWeights,
+                  geo,
+                  group,
+                  groupDelay,
+                  groups,
+                  memory,
+                  memoryHistory,
+                  node,
+                  nodes,
+                  outbounds,
+                  patch,
+                  patchGroup,
+                  patchRuntime,
+                  probe,
+                  provider,
+                  providerDelay,
+                  providers,
+                  proxies,
+                  refreshProvider,
+                  refreshRuleProvider,
+                  reload,
+                  restart,
+                  resume,
+                  ruleProviders,
+                  rules,
+                  runtime,
+                  runtimeSettings,
+                  saveSource,
+                  select,
+                  source,
+                  stats,
+                  suspend,
+                  testProvider,
+                  toggleRule,
+                  trace,
+                  trafficHistory,
+                  unfix,
+                  updateGeo,
+                  upgradeCore,
+                  upgradeUI,
+                  validate,
+                  version,
+                  weights,
+                ],
+            },
+          name: { type: string },
+          member: { type: string },
+          revision:
+            { type: string, description: Native dae revision or SHA-256 for a conditional write },
+          query: { type: object, additionalProperties: { type: string } },
+          body: { type: object, additionalProperties: true },
+        }
+    ProxyModePatchResult:
+      type: object
+      required: [config, connectionCleanupFailed]
+      properties:
+        config:
+          {
+            type: object,
+            additionalProperties: true,
+            description: Visible runtime configuration reported by the selected controller. Compare its mode with the requested value.,
+          }
+        connectionCleanupFailed:
+          {
+            type: boolean,
+            description: The controller confirmed the mode change but did not confirm closing all of its connections.,
+          }
+    Connection:
+      description: Clash-compatible connection record from a core snapshot (unknown fork-specific fields may also be present on the wire).
+      type: object
+      required: [id, metadata]
+      properties:
+        id: { type: string }
+        metadata:
+          type: object
+          properties:
+            host: { type: string }
+            destinationIP: { type: string }
+            sourceIP: { type: string }
+            destinationPort: { type: string }
+            sourcePort: { type: string }
+            network: { type: string }
+            type: { type: string }
+            process: { type: string }
+            processPath: { type: string }
+            smartBlock: { type: string }
+            sniffHost: { type: string }
+            inboundUser: { type: string }
+            remoteDestination: { type: string }
+            dnsMode: { type: string }
+            sourceGeoIP:
+              {
+                type: array,
+                nullable: true,
+                items: { type: string },
+                description: Source regions reported by the core when available.,
+              }
+            destinationGeoIP:
+              {
+                type: array,
+                nullable: true,
+                items: { type: string },
+                description: Destination regions reported by the core when available.,
+              }
+            relayGeoIP:
+              {
+                type: array,
+                nullable: true,
+                items: { type: string },
+                description: Proxy relay/node IP regions resolved offline when available.,
+              }
+            geoip:
+              { type: string, description: Legacy destination region supplied by some controllers. }
+        chains: { type: array, items: { type: string } }
+        rule: { type: string }
+        rulePayload: { type: string }
+        start: { type: string }
+        upload: { type: integer, format: int64 }
+        download: { type: integer, format: int64 }
+    Snapshot:
+      type: object
+      required: [connections]
+      properties:
+        connections:
+          { type: array, nullable: true, items: { $ref: "#/components/schemas/Connection" } }
+        uploadTotal: { type: integer, format: int64 }
+        downloadTotal: { type: integer, format: int64 }
+        memory: { type: integer, format: int64 }
+    RuleSource:
+      type: object
+      required: [profile, revision, rules]
+      properties:
+        {
+          profile: { type: string },
+          revision: { type: string },
+          rules: { type: array, items: { type: string } },
+        }
+    SourceRuleChange:
+      type: object
+      required: [profile, revision, index, original]
+      properties:
+        {
+          profile: { type: string },
+          revision: { type: string },
+          index: { type: integer, minimum: 0 },
+          original: { type: string },
+          replacement:
+            { type: string, description: Omit to delete. Empty replacement is not permitted. },
+        }
+    NativeRuleKind:
+      type: string
+      description: Mihomo rule keywords accepted by the single-rule editor.
+      enum:
+        [
+          DOMAIN,
+          DOMAIN-SUFFIX,
+          DOMAIN-KEYWORD,
+          DOMAIN-REGEX,
+          DOMAIN-WILDCARD,
+          GEOSITE,
+          GEOIP,
+          SRC-GEOIP,
+          IP-ASN,
+          SRC-IP-ASN,
+          IP-CIDR,
+          IP-CIDR6,
+          SRC-IP-CIDR,
+          IP-SUFFIX,
+          SRC-IP-SUFFIX,
+          SRC-PORT,
+          DST-PORT,
+          IN-PORT,
+          DSCP,
+          IN-USER,
+          IN-NAME,
+          IN-TYPE,
+          PROCESS-NAME,
+          PROCESS-PATH,
+          PROCESS-NAME-REGEX,
+          PROCESS-PATH-REGEX,
+          PROCESS-NAME-WILDCARD,
+          PROCESS-PATH-WILDCARD,
+          REMATCH-NAME,
+          RULE-SET,
+          NETWORK,
+          UID,
+          SUB-RULE,
+          MATCH,
+          AND,
+          OR,
+          NOT,
+        ]
+    Rule:
+      type: object
+      required: [type, proxy]
+      properties:
+        index: { type: integer }
+        uuid: { type: string }
+        type: { type: string }
+        proxy: { type: string }
+        payload: { type: string }
+        size: { type: integer }
+        disabled: { type: boolean }
+        extra:
+          type: object
+          properties:
+            disabled: { type: boolean }
+            hitCount: { type: integer, format: int64 }
+            missCount: { type: integer, format: int64 }
+            hitAt: { type: string }
+            missAt: { type: string }
+    ProxyNode:
+      type: object
+      required: [name, type]
+      properties:
+        name: { type: string }
+        type: { type: string }
+        now: { type: string }
+        fixed: { type: string }
+        testUrl: { type: string }
+        icon: { type: string }
+        all: { type: array, items: { type: string } }
+        history:
+          {
+            type: array,
+            items:
+              {
+                type: object,
+                required: [delay, time],
+                properties: { delay: { type: integer }, time: { type: string } },
+              },
+          }
+        extra:
+          {
+            type: object,
+            additionalProperties:
+              {
+                type: object,
+                properties:
+                  {
+                    history:
+                      {
+                        type: array,
+                        items:
+                          {
+                            type: object,
+                            required: [delay, time],
+                            properties: { delay: { type: integer }, time: { type: string } },
+                          },
+                      },
+                  },
+              },
+          }
+        alive: { type: boolean }
+        udp: { type: boolean }
+        xudp: { type: boolean }
+        tfo: { type: boolean }
+        mptcp: { type: boolean }
+        smux: { type: boolean }
+        hidden: { type: boolean }
+        dialer-proxy: { type: string }
+        provider-name:
+          { type: string, description: Source reported by the controller for this outbound }
+    Provider:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string }
+        vehicleType: { type: string }
+        behavior: { type: string }
+        type: { type: string }
+        updatedAt: { type: string }
+        proxies: { type: array, items: { $ref: "#/components/schemas/ProxyNode" } }
+        ruleCount: { type: integer }
+        subscriptionInfo:
+          type: object
+          properties:
+            {
+              Upload: { type: integer, format: int64 },
+              Download: { type: integer, format: int64 },
+              Total: { type: integer, format: int64 },
+              Expire: { type: integer, format: int64 },
+            }
+    ProfileInput:
+      type: object
+      required: [name, content, url, interval, override]
+      properties:
+        {
+          name: { type: string },
+          content: { type: string },
+          url: { type: string },
+          interval:
+            {
+              type: integer,
+              description: Refresh interval in minutes; zero disables for legacy data,
+            },
+          override: { type: string },
+          desc: { type: string },
+          option: { $ref: "#/components/schemas/ProfileOptions" },
+          script: { type: string },
+          sequences:
+            { type: object, additionalProperties: { $ref: "#/components/schemas/Sequence" } },
+          dnsOverride: { $ref: "#/components/schemas/DNSOverride" },
+          dnsConfirmation:
+            {
+              type: string,
+              description: Server-owned fingerprint of the confirmed provider DNS policy,
+            },
+          revision:
+            {
+              type: string,
+              description: Server-generated revision token for optimistic concurrency control,
+            },
+          preserveContent:
+            {
+              type: boolean,
+              description: "When true, preserve server-stored YAML content and enhancements while updating metadata only",
+            },
+        }
+    DNSOverride:
+      type: object
+      required: [enabled, content]
+      properties: { enabled: { type: boolean }, content: { type: string, maxLength: 65536 } }
+    ProfileSettings:
+      type: object
+      required: [profileId, profileName, version, dns, dnsNeedsConfirmation, dnsPolicyChanged]
+      properties:
+        profileId: { type: string }
+        profileName: { type: string }
+        version: { type: string }
+        dns: { $ref: "#/components/schemas/DNSOverride" }
+        dnsNeedsConfirmation: { type: boolean }
+        dnsPolicyChanged: { type: boolean }
+        unifiedDelay:
+          {
+            type: boolean,
+            description: Instance-wide override. Absent follows the profile and baseline.,
+          }
+    ProfileSettingsChange:
+      type: object
+      required: [version]
+      properties:
+        version: { type: string }
+        dns: { $ref: "#/components/schemas/DNSOverride" }
+        confirmDnsPolicy:
+          {
+            type: boolean,
+            description: Explicit user confirmation for the protected provider DNS policy at this version,
+          }
+        unifiedDelay: { type: string, enum: [inherit, enabled, disabled] }
+    Sequence:
+      type: object
+      required: [prepend, append, delete]
+      properties:
+        {
+          prepend: { type: array, items: {} },
+          append: { type: array, items: {} },
+          delete: { type: array, items: { type: string } },
+        }
+    WebdavSettings:
+      type: object
+      required: [url, username]
+      properties:
+        {
+          url: { type: string },
+          username: { type: string },
+          password: { type: string, writeOnly: true },
+        }
+    BackupInfo:
+      type: object
+      required: [id, time, size]
+      properties:
+        {
+          id: { type: string },
+          time: { type: string },
+          size: { type: integer },
+          profilesOnly:
+            {
+              type: boolean,
+              description: Restore only the subscription library and global enhancements; keep host and panel preferences.,
+            },
+        }
+    Archive:
+      type: object
+      required: [format, profiles, settings, enhancements, state]
+      properties:
+        {
+          format: { type: string },
+          profiles:
+            { type: object, additionalProperties: { $ref: "#/components/schemas/ProfileInput" } },
+          settings: { $ref: "#/components/schemas/Preferences" },
+          enhancements: { $ref: "#/components/schemas/Enhancements" },
+          state: { $ref: "#/components/schemas/State" },
+        }
+    ProfileOptions:
+      type: object
+      properties:
+        {
+          user_agent: { type: string },
+          timeout_seconds: { type: integer },
+          with_proxy: { type: boolean },
+          self_proxy: { type: boolean },
+          danger_accept_invalid_certs: { type: boolean },
+          allow_auto_update: { type: boolean },
+        }
+    Enhancements:
+      type: object
+      required: [merge, script]
+      properties:
+        {
+          merge: { type: string },
+          script: { type: string },
+          unifiedDelay: { type: boolean, readOnly: true },
+        }
+    ScriptEntry:
+      type: object
+      required: [level, message]
+      properties: { level: { type: string }, message: { type: string } }
+    UnlockItem:
+      type: object
+      required: [name, status]
+      properties:
+        {
+          name: { type: string },
+          status: { type: string },
+          region: { type: string, nullable: true },
+          check_time: { type: string, nullable: true },
+        }
+    IpInfo:
+      type: object
+      required: [ip]
+      properties:
+        {
+          ip: { type: string },
+          country_code: { type: string },
+          country: { type: string },
+          region: { type: string },
+          city: { type: string },
+          organization: { type: string },
+          asn: { type: integer },
+          asn_organization: { type: string },
+          longitude: { type: number, nullable: true },
+          latitude: { type: number, nullable: true },
+          timezone: { type: string },
+        }
+    Profile:
+      type: object
+      required: [id, name, nodes, groups, remote, updated, interval, status]
+      properties:
+        {
+          id: { type: string },
+          name: { type: string },
+          nodes: { type: array, items: { type: string } },
+          groups: { type: array, items: { type: string } },
+          remote: { type: boolean },
+          updated: { type: string },
+          nextUpdate:
+            {
+              type: string,
+              format: date-time,
+              description: "Earliest scheduled refresh, including retries; absent for local or disabled profiles",
+            },
+          interval: { type: integer },
+          status: { type: string },
+          desc: { type: string },
+          host: { type: string },
+          home:
+            {
+              type: string,
+              description: "HTTP(S) homepage advertised by this subscription, not its private download URL",
+            },
+          autoUpdate: { type: boolean },
+          usage: { type: object, additionalProperties: { type: integer, format: int64 } },
+        }
+    Hop:
+      type: object
+      required: [profile, node]
+      properties: { profile: { type: string }, node: { type: string } }
+    Activation:
+      type: object
+      required: [profile, group, hops, expectedVersion]
+      properties:
+        {
+          expectedVersion: { type: string },
+          profile: { type: string },
+          group: { type: string },
+          hops: { type: array, maxItems: 8, items: { $ref: "#/components/schemas/Hop" } },
+        }
+    State:
+      type: object
+      required: [profile, group, hops, previous, applied, version, syncStatus]
+      properties:
+        version: { type: string }
+        syncStatus: { type: string, description: "never-applied, in-sync, drifted, or unknown" }
+        hasBaseline: { type: boolean }
+        revertedToBaseline:
+          type: boolean
+          description: True when syncStatus is drifted solely because the core reverted cleanly to its verified startup baseline and the last confirmed publication can be restored safely.
+        pendingChanges: { type: boolean }
+        publishedUnifiedDelay:
+          {
+            type: string,
+            enum: [inherit, enabled, disabled],
+            description: Override mode of the last confirmed publication when known.,
+          }
+        profile: { type: string }
+        group: { type: string }
+        hops: { type: array, items: { $ref: "#/components/schemas/Hop" } }
+        previous: { type: string }
+        applied: { type: string }
+    Revision:
+      type: object
+      required: [id, time, profile, group]
+      properties:
+        {
+          id: { type: string },
+          time: { type: string },
+          profile: { type: string },
+          group: { type: string },
+        }
+    PublicationDiffSummary:
+      type: object
+      required:
+        [
+          addedLines,
+          removedLines,
+          proxiesDelta,
+          groupsDelta,
+          rulesDelta,
+          dnsChanged,
+          unifiedDelayChanged,
+        ]
+      properties:
+        addedLines: { type: integer }
+        removedLines: { type: integer }
+        proxiesDelta: { type: integer }
+        groupsDelta: { type: integer }
+        rulesDelta: { type: integer }
+        dnsChanged: { type: boolean }
+        unifiedDelayChanged: { type: boolean }
+    PublicationPreview:
+      type: object
+      required: [currentYaml, candidateYaml, unifiedDiff, truncated, summary]
+      properties:
+        currentYaml: { type: string }
+        candidateYaml: { type: string }
+        unifiedDiff: { type: string }
+        truncated: { type: boolean }
+        summary: { $ref: "#/components/schemas/PublicationDiffSummary" }
+    Preferences:
+      type: object
+      additionalProperties: true
+      x-go-type: "map[string]any"
+      properties:
+        enable_auto_backup_schedule: { type: boolean }
+        auto_backup_interval_hours: { type: integer }
+        auto_backup_on_change: { type: boolean }
+        test_list:
+          type: array
+          items:
+            type: object
+            required: [uid, name, icon, url]
+            properties:
+              uid: { type: string }
+              name: { type: string }
+              icon: { type: string }
+              url: { type: string }
+        menuOrder:
+          type: array
+          items: { type: string }
+        settingsMenuOrder:
+          type: array
+          items: { type: string, enum: [system, clash, basics, advanced] }
+        hiddenSettingsItems:
+          type: array
+          items: { type: string }
+        menu_icon: { type: string, enum: [monochrome, colorful, disable] }
+        collapse_navbar: { type: boolean }
+        notice_position: { type: string, enum: [top-right, top-left, bottom-right, bottom-left] }
+        pause_render_traffic_stats_on_blur: { type: boolean }
+        traffic_graph: { type: boolean }
+        enable_memory_usage: { type: boolean }
+        profileOrder:
+          type: array
+          items: { type: string }
+        homeCards:
+          type: object
+          additionalProperties: { type: boolean, nullable: true }
+        theme: { type: string, enum: [light, dark, system] }
+        skin: { type: string, enum: [flow, classic] }
+        language: { type: string, enum: [zh-CN, en-US] }
+        start_page: { type: string }
+        env_type: { type: string }
+        testUrl: { type: string }
+        testTimeout: { type: integer }
+        enable_auto_delay_detection: { type: boolean }
+        auto_delay_detection_interval_minutes: { type: integer }
+        proxy_layout_column: { type: integer }
+        proxy_group_tools_position: { type: string, enum: [left, right] }
+        auto_close_connection: { type: boolean }
+        auto_close_connection_on_mode_change:
+          {
+            type: boolean,
+            description: Close all connections on the selected controller after a confirmed proxy mode change. Defaults to false when absent.,
+          }
+        enable_hover_jump_navigator: { type: boolean }
+        hover_jump_navigator_delay: { type: integer }
+        enable_group_icon: { type: boolean }
+        twoColumnProxyGroup: { type: boolean }
+        groupProxiesByProvider: { type: boolean }
+        proxyGroupIcons:
+          type: object
+          additionalProperties:
+            type: object
+            additionalProperties: { type: string, nullable: true }
+        proxyGroupIconMargin: { type: integer }
+        proxyGroupIconSize: { type: integer }
+        groupTestUrlsByScope:
+          type: object
+          additionalProperties:
+            type: object
+            additionalProperties: { type: string, nullable: true }
+        logLimit: { type: integer }
+        folders:
+          type: object
+          additionalProperties:
+            type: array
+            nullable: true
+            items: { type: string }
+        groupTestUrls:
+          type: object
+          additionalProperties: { type: string, nullable: true }
+        sourceLabels:
+          type: object
+          additionalProperties:
+            type: object
+            additionalProperties: { type: string, nullable: true }
+        ruleOptions:
+          type: object
+          properties:
+            disconnect: { type: boolean }
+            details: { type: boolean }
+            node: { type: boolean }
+            delay: { type: boolean }
+            cards: { type: boolean }
+        tileOrder:
+          type: array
+          items:
+            { type: string, enum: [UPLOAD, DOWNLOAD, CONNECTIONS, UPLOADED, DOWNLOADED, MEMORY] }
+        hiddenTiles:
+          type: array
+          items:
+            { type: string, enum: [UPLOAD, DOWNLOAD, CONNECTIONS, UPLOADED, DOWNLOADED, MEMORY] }
+        shortcuts: { type: boolean }
+        keyboardShortcuts:
+          type: object
+          additionalProperties: { type: string, nullable: true }
+        swipeInPages: { type: boolean }
+        swipeInTabs: { type: boolean }
+        manageHiddenGroup: { type: boolean }
+        hiddenGroupMap:
+          type: object
+          additionalProperties:
+            type: object
+            additionalProperties: { type: boolean, nullable: true }
+        proxySearchMode: { type: string, enum: [group, global] }
+        proxyProviderSearchMode: { type: string, enum: [group, global] }
+        hideUnavailableProxies: { type: boolean }
+        proxySort: { type: string, enum: [original, name, delay] }
+        proxyTestMode: { type: string, enum: [core, panel] }
+        shortcutPaths:
+          type: array
+          items: { type: string }
+        maintenance: { type: boolean }
+        font: { type: string, enum: [system, sans, serif, mono, custom] }
+        font_family: { type: string }
+        accent: { type: string, nullable: true }
+        secondary_color: { type: string, nullable: true }
+        primary_text: { type: string, nullable: true }
+        secondary_text: { type: string, nullable: true }
+        info_color: { type: string, nullable: true }
+        warning_color: { type: string, nullable: true }
+        error_color: { type: string, nullable: true }
+        success_color: { type: string, nullable: true }
+    GroupIconUpload:
+      type: object
+      required: [edit, file]
+      properties:
+        edit: { $ref: "#/components/schemas/GroupIconEdit" }
+        file:
+          { type: string, format: binary, description: "PNG, JPEG, GIF, WebP or SVG up to 32 KiB" }
+    GroupIconEdit:
+      type: object
+      required: [backendId, group, settings]
+      additionalProperties: false
+      description: JSON form part with the exact group name and preference changes.
+      properties:
+        backendId: { type: string, description: Hoprism backend ID }
+        group: { type: string, description: Exact policy group name }
+        settings: { $ref: "#/components/schemas/Preferences" }

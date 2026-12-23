@@ -1,0 +1,248 @@
+@layer properties, theme, base, components, app, utilities;
+
+@layer app {
+  .globe-view {
+    container-type: inline-size;
+    min-width: 0;
+  }
+  .globe-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 12px;
+    margin-bottom: 14px;
+  }
+  .globe-toolbar .globe-switch {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 0.875rem;
+  }
+  .globe-body {
+    --globe-ground: var(--surface);
+    --globe-paper: var(--surface);
+    --globe-ink: var(--foreground);
+    --globe-water: color-mix(in srgb, var(--globe-paper) 82%, var(--globe-ink));
+    --globe-land: color-mix(in srgb, var(--globe-ink) 72%, var(--globe-paper));
+    --globe-route: var(--globe-route-light);
+    display: grid;
+    grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr);
+    gap: 16px;
+    align-items: start;
+  }
+  .globe-view[data-color="dark"] .globe-body {
+    --globe-land: color-mix(in srgb, var(--globe-ink) 78%, var(--globe-paper));
+    --globe-route: var(--globe-route-dark);
+  }
+  /* A local globe-color override changes the map, while its enclosing card keeps the site theme. */
+  :root[data-theme="dark"] .globe-view[data-color="light"] .globe-body,
+  :root:not([data-theme="dark"]) .globe-view[data-color="dark"] .globe-body {
+    --globe-paper: var(--foreground);
+    --globe-ground: var(--globe-paper);
+    --globe-ink: var(--surface);
+  }
+  .globe-stage {
+    position: relative;
+    display: grid;
+    place-items: center;
+    min-width: 0;
+    overflow: hidden;
+    border-radius: var(--radius-2xl);
+    border: 1px solid var(--border);
+    background: var(--globe-ground);
+  }
+  .globe-flat {
+    width: 100%;
+    display: block;
+    background: var(--globe-paper);
+  }
+  .globe-flat-land {
+    fill: color-mix(in srgb, var(--globe-land) 42%, var(--globe-paper));
+  }
+  .globe-sphere {
+    position: relative;
+    width: min(100%, 320px);
+    aspect-ratio: 1;
+  }
+  .globe-sphere > canvas,
+  .globe-overlay {
+    width: 100%;
+    height: 100%;
+    display: block;
+  }
+  .globe-sphere > canvas {
+    cursor: grab;
+    touch-action: none;
+    outline-offset: -4px;
+  }
+  .globe-sphere > canvas:focus-visible {
+    outline: 2px solid var(--ring);
+  }
+  .globe-sphere > canvas:active {
+    cursor: grabbing;
+  }
+  .globe-sphere[aria-busy="true"] :is(canvas, svg) {
+    visibility: hidden;
+  }
+  .globe-loading {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-content: center;
+    grid-template-columns: 84.8%;
+    color: var(--muted-foreground);
+    font-size: 0.8125rem;
+  }
+  .globe-sphere .globe-loading > .skeleton-block {
+    height: auto;
+    aspect-ratio: 1;
+    border-radius: var(--radius-pill);
+  }
+  .globe-overlay {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+  }
+  .globe-arc {
+    fill: none;
+    stroke: var(--globe-route);
+    stroke-width: 1.8;
+    vector-effect: non-scaling-stroke;
+  }
+  .globe-source,
+  .globe-relay,
+  .globe-destination {
+    stroke: var(--globe-paper);
+    stroke-width: 1.4;
+    vector-effect: non-scaling-stroke;
+  }
+  .globe-source {
+    fill: var(--globe-ink);
+  }
+  .globe-relay {
+    fill: var(--globe-paper);
+    stroke: var(--globe-route);
+    stroke-width: 1.8;
+  }
+  .globe-destination {
+    fill: var(--globe-route);
+    filter: drop-shadow(0 0 2px color-mix(in srgb, var(--globe-route) 55%, transparent));
+  }
+  .globe-map-label {
+    fill: var(--globe-ink);
+    stroke: var(--globe-paper);
+    stroke-width: 3px;
+    paint-order: stroke;
+    font: 600 12px var(--font-mono);
+  }
+  .globe-facts {
+    min-width: 0;
+    display: grid;
+    gap: 8px;
+  }
+  .globe-facts h3 {
+    margin: 0;
+    font-size: 0.9375rem;
+    font-weight: 600;
+  }
+  .globe-regions-scroll {
+    max-height: 160px;
+  }
+  .globe-regions {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .globe-regions li {
+    border-bottom: 1px solid var(--border);
+  }
+  .globe-region-btn {
+    width: 100%;
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    padding: 6px 4px;
+    border: 0;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    font-size: 0.8125rem;
+    text-align: left;
+    cursor: pointer;
+  }
+  .globe-region-btn:hover {
+    background: color-mix(in srgb, var(--foreground) 6%, transparent);
+  }
+  .globe-region-btn span {
+    color: var(--muted-foreground);
+    font-family: var(--font-mono);
+  }
+  .globe-region-btn b {
+    margin-inline-start: auto;
+    font-variant-numeric: tabular-nums;
+  }
+  .globe-links-note {
+    display: grid;
+    gap: 6px;
+  }
+  .globe-links-note strong {
+    font-size: 0.8125rem;
+  }
+  .globe-key {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin: 0;
+    font-size: 0.8125rem;
+    color: var(--muted-foreground);
+  }
+  .globe-key span {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .globe-key i {
+    width: 8px;
+    height: 8px;
+    background: var(--globe-route);
+    border: 1px solid var(--muted-foreground);
+    border-radius: var(--radius-pill);
+  }
+  .globe-key [data-mark="source"] {
+    background: var(--globe-ink);
+    border-radius: 0;
+    transform: rotate(45deg);
+  }
+  .globe-key [data-mark="relay"] {
+    background: var(--globe-paper);
+    border: 2px solid var(--globe-route);
+    border-radius: var(--radius-tiny);
+  }
+  .globe-fallback {
+    min-height: 140px;
+    display: grid;
+    place-content: center;
+    justify-items: center;
+    gap: 8px;
+    padding: 12px;
+    color: var(--foreground);
+    font-size: 0.8125rem;
+    text-align: center;
+  }
+  @container (max-width: 600px) {
+    .globe-body {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 12px;
+    }
+    .globe-toolbar {
+      gap: 8px;
+    }
+    .globe-sphere {
+      width: min(100%, 270px);
+    }
+    .globe-regions-scroll {
+      max-height: 115px;
+    }
+  }
+}

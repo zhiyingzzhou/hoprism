@@ -1,0 +1,45 @@
+{
+  "name": "hoprism",
+  "license": "GPL-3.0-only",
+  "private": true,
+  "version": "0.1.0",
+  "packageManager": "pnpm@10.32.1",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "generate": "pnpm --filter @hoprism/contract generate && cd apps/api && go tool oapi-codegen -config generate.yaml ../../packages/api-contract/openapi.yaml",
+    "dev": "pnpm --filter @hoprism/web dev",
+    "build": "pnpm --filter @hoprism/web build",
+    "screenshots": "node tools/capture-readme-screenshots.mjs",
+    "prepare:embedweb": "node tools/release.mjs prepare-embed-web",
+    "test:e2e": "playwright test",
+    "test:e2e:smoke": "playwright test --test-list tests/browser/smoke.txt --workers=2",
+    "test:e2e:regression": "playwright test --test-list-invert tests/browser/performance.txt --workers=4",
+    "test:e2e:performance": "playwright test --test-list tests/browser/performance.txt",
+    "test:e2e:acceptance": "pnpm test:e2e:regression --output=test-results/regression && pnpm test:e2e:performance --output=test-results/performance",
+    "test:compat": "playwright test --config compatibility.playwright.config.ts",
+    "test:pwa-docker": "node tests/browser/run-docker-deployment.mjs",
+    "test:live-network": "node tests/live-network/run.mjs",
+    "test:api": "cd apps/api && go test -race -count=1 ./...",
+    "check:api": "pnpm prepare:embedweb && node tools/check-api.mjs",
+    "check:workflows": "node tools/check-api.mjs --workflows",
+    "test:unit": "node --experimental-strip-types --test tests/unit/*.test.mjs",
+    "check:contract": "node tests/check-contract.mjs",
+    "format": "biome format --write apps/web packages/api-contract tests tools biome.json package.json playwright.config.ts compatibility.playwright.config.ts",
+    "format:check": "biome format apps/web packages/api-contract tests tools biome.json package.json playwright.config.ts compatibility.playwright.config.ts",
+    "lint": "biome check --error-on-warnings apps/web packages/api-contract tests tools biome.json package.json playwright.config.ts compatibility.playwright.config.ts",
+    "typecheck": "pnpm --filter @hoprism/web exec tsc --noEmit && pnpm --filter @hoprism/web exec tsc -p tsconfig.node.json",
+    "check": "pnpm check:contract && python3 -B tests/test_remote_lab_readiness.py && pnpm lint && pnpm check:workflows && pnpm --filter @hoprism/web check:controls && pnpm --filter @hoprism/web check:i18n && pnpm --filter @hoprism/web exec tsc -p tsconfig.node.json && pnpm build && pnpm test:unit && pnpm check:api"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.10",
+    "@playwright/test": "1.66.1",
+    "ws": "8.23.4"
+  },
+  "pnpm": {
+    "overrides": {
+      "dompurify": "^3.5.2"
+    }
+  }
+}

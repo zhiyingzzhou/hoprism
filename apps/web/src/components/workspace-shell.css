@@ -1,0 +1,48 @@
+@layer base {
+  html {
+    border-style: none;
+  }
+}
+@layer app {
+  .boot-placeholder {
+    color: var(--foreground);
+    background: var(--background);
+  }
+  .boot-placeholder .outline-block {
+    display: block;
+    border-radius: var(--radius-sm);
+    background: var(--border);
+  }
+  .outline-word {
+    color: transparent;
+    background: linear-gradient(var(--border), var(--border)) left center / 100% 0.75em no-repeat;
+  }
+  .outline-title {
+    width: 4em;
+    height: var(--page-title-size);
+  }
+  .boot-placeholder .outline-condensed {
+    display: none;
+  }
+  [data-shell-traffic="collapsed"] .boot-placeholder .traffic-readings {
+    display: none;
+  }
+  @media (min-width: 768px) {
+    :is(.rail-small, [data-shell-rail="compact"] [data-boot-outline]).boot-placeholder
+      .outline-expanded {
+      display: none;
+    }
+    :is(.rail-small, [data-shell-rail="compact"] [data-boot-outline]).boot-placeholder
+      .outline-condensed {
+      display: block;
+    }
+  }
+  @media (max-width: 767.98px) {
+    .boot-placeholder .sidebar {
+      display: none;
+    }
+    .boot-placeholder .workspace-actions .outline-condensed {
+      display: block;
+    }
+  }
+}

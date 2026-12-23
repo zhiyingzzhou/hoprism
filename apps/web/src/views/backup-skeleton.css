@@ -1,0 +1,85 @@
+@layer properties, theme, base, components, app, utilities;
+
+@layer app {
+  .backup-switch-placeholder,
+  .backup-interval-placeholder {
+    min-width: 0;
+    font-size: 13px;
+    font-weight: 500;
+  }
+  .backup-switch-placeholder {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    min-height: 32px;
+  }
+  .backup-switch-placeholder > .skeleton-block {
+    width: 36px;
+    height: 20px;
+    border-radius: var(--radius-pill);
+  }
+  .backup-interval-placeholder {
+    display: grid;
+    gap: var(--field-gap);
+  }
+  .backup-interval-placeholder > .skeleton-block {
+    width: 100%;
+    height: 40px;
+    border-radius: var(--radius-xl);
+  }
+  .backup-webdav-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .backup-file-detail {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-top: 4px;
+  }
+  .backup-file-actions {
+    display: flex;
+    gap: 4px;
+  }
+  [data-backup-placeholder],
+  .backup-auto-placeholders {
+    pointer-events: none;
+  }
+  .backup-placeholder-line {
+    display: grid;
+    align-items: center;
+    height: 1lh;
+  }
+  .backup-filename-placeholder {
+    display: flex;
+    flex-wrap: wrap;
+  }
+  .backup-filename-placeholder > span {
+    width: min(100%, 37ch);
+  }
+  .backup-filename-placeholder > span:last-child {
+    width: 20ch;
+  }
+  .backup-placeholder-metadata {
+    width: 24ch;
+    max-width: 100%;
+  }
+  .backup-placeholder-action.skeleton-block {
+    flex: none;
+    width: 20px;
+    height: 20px;
+    margin: 5px;
+  }
+  @media (pointer: coarse) {
+    .backup-placeholder-action.skeleton-block {
+      width: 44px;
+      height: 44px;
+      margin: 0;
+    }
+  }
+}

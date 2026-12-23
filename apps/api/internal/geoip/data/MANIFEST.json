@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-12-14T12:38:09Z",
+  "ipv4Source": "https://cdn.jsdelivr.net/npm/@ip-location-db/geo-whois-asn-country@2.3.2026061719/geo-whois-asn-country-ipv4.csv",
+  "ipv6Source": "https://cdn.jsdelivr.net/npm/@ip-location-db/geo-whois-asn-country@2.3.2026061719/geo-whois-asn-country-ipv6.csv",
+  "ipv4Sha256": "f08438247ce315e7f2aafe72b487ad103204c95d91e866e6c5306659e555496f",
+  "ipv6Sha256": "f06aa7d51b1d3b38c67d2216bd7bb003744aed7b5173d86d728ca466fb57728b",
+  "outputSha256": "337519e3d98e328dd370ea21ecb5b3bea4d56869b2bb307d1a244f95f38c52f6",
+  "countries": 251,
+  "ipv4Ranges": 327604,
+  "ipv6Ranges": 208263,
+  "sizeBytes": 673343
+}

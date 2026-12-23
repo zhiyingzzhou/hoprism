@@ -1,0 +1,39 @@
+services:
+  dae:
+    image: daeuniverse/dae:2.1.3@sha256:1c3edfeb0754186e39b3f084798233e778a30a833b37ca97935fe638a8f99ad9
+    restart: unless-stopped
+    read_only: true
+    cgroup: private
+    cap_add: [SYS_ADMIN, NET_ADMIN, BPF, PERFMON]
+    security_opt: [no-new-privileges:true]
+    tmpfs: [/run, /tmp, /sys/fs/bpf]
+    entrypoint: [/bin/sh, /lab/start.sh]
+    volumes:
+      - ./start.sh:/lab/start.sh:ro
+      - ./config:/lab/seed:ro
+      - ./.data/secret:/lab/secret:ro
+      - dae-config:/etc/dae
+    ports: ["127.0.0.1:19402:9527"]
+    healthcheck:
+      test:
+        [
+          CMD,
+          nsenter,
+          --net=/run/lab-netns,
+          wget,
+          -q,
+          -T,
+          "2",
+          -O,
+          /dev/null,
+          http://127.0.0.1:9527/api,
+        ]
+      interval: 10s
+      timeout: 3s
+      retries: 6
+
+volumes:
+  dae-config: {}
+
+networks:
+  default: { external: true, name: hoprism-backend-lab }

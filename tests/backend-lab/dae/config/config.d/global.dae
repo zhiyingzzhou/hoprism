@@ -1,0 +1,11 @@
+global {
+    wan_interface: eth0
+    auto_config_kernel_parameter: true
+    disable_waiting_network: true
+    bpf_conn_state_map_size: 8192
+    dial_mode: ip
+    bootstrap_resolver: '127.0.0.11:53'
+    fallback_resolver: '127.0.0.11:53'
+    tcp_check_url: 'http://origin:8000/probe/dae-health'
+    udp_check_dns: '127.0.0.11:53'
+}

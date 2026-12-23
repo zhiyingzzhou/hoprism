@@ -1,0 +1,25 @@
+external-controller: 0.0.0.0:9090
+mixed-port: 7890
+allow-lan: true
+bind-address: "*"
+ipv6: false
+mode: rule
+log-level: info
+profile:
+  store-selected: true
+proxies:
+  - { name: Lab Egress, type: socks5, server: egress, port: 1080 }
+  - { name: Lab Egress HTTP, type: http, server: egress, port: 1080 }
+proxy-groups:
+  - name: Lab Route
+    type: select
+    proxies: [Ranked, DIRECT, Lab Egress]
+    url: http://hoprism-backend-lab-origin-1:8000/probe/delay
+  - name: Ranked
+    type: smart
+    proxies: [Lab Egress, Lab Egress HTTP]
+    url: http://hoprism-backend-lab-origin-1:8000/probe/delay
+    interval: 300
+rules:
+  - DOMAIN,origin,Lab Route
+  - MATCH,DIRECT

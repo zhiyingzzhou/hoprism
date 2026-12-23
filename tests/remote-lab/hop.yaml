@@ -1,0 +1,8 @@
+socks-port: 1080
+allow-lan: true
+bind-address: "*"
+external-controller: 0.0.0.0:9090
+secret: lab-only-hop
+mode: direct
+ipv6: false
+log-level: info

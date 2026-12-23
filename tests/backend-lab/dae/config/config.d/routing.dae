@@ -1,0 +1,4 @@
+routing {
+    dport(8000) -> lab
+    fallback: direct
+}
