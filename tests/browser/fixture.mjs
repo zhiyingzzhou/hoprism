@@ -68,15 +68,16 @@ async function managedProcess(file, args, cwd, injected, url, expected, headers 
     clearTimeout(timeout);
   };
   try {
-    for (let tries = 0; tries < 100; tries++) {
+    const deadline = AbortSignal.timeout(12_000);
+    while (!deadline.aborted) {
       if (exited) throw new Error(`Process exited before becoming ready. ${output}`);
       try {
-        const response = await fetch(url, { headers, signal: AbortSignal.timeout(1500) });
+        const response = await fetch(url, { headers, signal: deadline });
         if (response.ok && (await response.text()).includes(expected)) return stop;
       } catch {}
-      await delay(120);
+      if (!deadline.aborted) await delay(120);
     }
-    throw new Error(`Isolated service did not become ready: ${output}`);
+    throw new Error(`Isolated service did not become ready at ${url} within 12s: ${output}`);
   } catch (error) {
     await stop();
     throw error;
@@ -195,10 +196,8 @@ export const test = base.extend({
       if (realEngine) {
         const mihomo = process.env.MIHOMO_BIN;
         if (!mihomo) throw new Error("Set MIHOMO_BIN for isolated real-core browser acceptance");
-        const controllerPort = await freePort(),
-          home = join(directory, "core"),
+        const home = join(directory, "core"),
           config = join(home, "config.yaml");
-        url = `http://127.0.0.1:${controllerPort}`;
         const feeds = new Map();
         const sourceHost = http.createServer((req, res) => {
           const item = feeds.get(req.url);
@@ -237,6 +236,14 @@ export const test = base.extend({
             },
           };
         };
+        // Bind the fixture servers first so they cannot take a port intended for Mihomo.
+        const traffic = trackedEngine ? await heldTraffic() : null;
+        if (traffic) cleanups.unshift(traffic.stop);
+        const [controllerPort, mixedPort] = await Promise.all([
+          freePort(),
+          trackedEngine || fakeIPFixture ? freePort() : undefined,
+        ]);
+        url = `http://127.0.0.1:${controllerPort}`;
         const coreConfig = {
           "external-controller": `127.0.0.1:${controllerPort}`,
           secret,
@@ -247,7 +254,11 @@ export const test = base.extend({
           "proxy-groups": [{ name: "LAB", type: "select", proxies: ["DIRECT"] }],
           rules: ["MATCH,LAB"],
         };
-        if (fakeIPFixture) coreConfig["mixed-port"] = await freePort();
+        if (mixedPort) coreConfig["mixed-port"] = mixedPort;
+        if (traffic) {
+          tracked = { ports: traffic.ports, open: (index) => traffic.open(index, mixedPort) };
+          coreConfig.rules = [`DST-PORT,${traffic.ports[0]},DIRECT`, "MATCH,LAB"];
+        }
         if (groupEngine) {
           const names = ["香港 · 测试节点", "日本 · 测试节点", "美国 · 测试节点"];
           const target = publishSource("", 204);
@@ -266,13 +277,6 @@ export const test = base.extend({
           }));
           coreConfig.rules = ["MATCH,节点选择"];
           providerLab = { testEndpoint: target };
-        }
-        if (trackedEngine) {
-          const mixedPort = await freePort();
-          tracked = await heldTraffic(mixedPort);
-          cleanups.unshift(tracked.stop);
-          coreConfig["mixed-port"] = mixedPort;
-          coreConfig.rules = [`DST-PORT,${tracked.ports[0]},DIRECT`, "MATCH,LAB"];
         }
         if (providerEngine) {
           const testEndpoint = publishSource("", 204),

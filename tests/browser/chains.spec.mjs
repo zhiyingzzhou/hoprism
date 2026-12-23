@@ -77,6 +77,7 @@ test("UI imports stay drafts; explicit switches and cross-source chains reach re
   expect((await lab.engine("/proxies/Unaffected")).now).toBe("Browser-A");
   const handles = page.getByRole("button", { name: /^拖动 Browser-/ });
   await expect(handles).toHaveCount(2);
+  await expect(handles.last()).toBeEnabled();
   await handles.last().evaluate((element) => element.scrollIntoView({ block: "center" }));
   const firstHandle = await handles.first().boundingBox(),
     secondHandle = await handles.last().boundingBox();
@@ -87,7 +88,10 @@ test("UI imports stay drafts; explicit switches and cross-source chains reach re
     await page.mouse.move(centerX, centerY);
     await page.mouse.down();
     await page.mouse.move(centerX, centerY - 8, { steps: 4 });
-    await page.mouse.move(centerX, firstHandle.y + firstHandle.height / 2 - 3, { steps: 14 });
+    await page.mouse.move(centerX, targetY, { steps: 14 });
+    await expect(page.locator(".chain-layout").getByRole("status")).toContainText(
+      "Browser-B移至第 1 跳",
+    );
     await page.mouse.up();
   } else {
     const session = await page.context().newCDPSession(page);

@@ -1,7 +1,7 @@
 import { once } from "node:events";
 import http from "node:http";
 
-export async function heldTraffic(mixedPort) {
+export async function heldTraffic() {
   const clients = new Set(),
     servers = [];
   const stop = async () => {
@@ -17,7 +17,8 @@ export async function heldTraffic(mixedPort) {
   };
   try {
     for (let index = 0; index < 2; index++) {
-      const server = http.createServer((_request, response) => {
+      const server = http.createServer((request, response) => {
+        if (request.url !== "/hold") return response.writeHead(404).end();
         response.writeHead(200, { "Content-Type": "text/plain" });
         response.write("An owned local connection kept open for this test.\n");
       });
@@ -26,7 +27,7 @@ export async function heldTraffic(mixedPort) {
       servers.push(server);
     }
     const ports = servers.map((server) => server.address().port);
-    async function open(index) {
+    async function open(index, mixedPort) {
       const target = `127.0.0.1:${ports[index]}`;
       const request = http.get({
         hostname: "127.0.0.1",

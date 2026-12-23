@@ -71,7 +71,10 @@ function versionSyncFixture(t) {
   t.after(() => rmSync(root, { recursive: true, force: true }));
   mkdirSync(join(root, "tools"));
   mkdirSync(join(root, "docs"));
-  writeFileSync(join(root, "docs/README.md"), "[v0.1.0](release-notes/v0.1.0-zh.md)\n");
+  writeFileSync(
+    join(root, "docs/README.md"),
+    "[v0.1.0](release-notes/v0.1.0-en.md)\n[v0.1.0](release-notes/v0.1.0-zh.md)\n",
+  );
   mkdirSync(join(root, "apps/api/cmd/hoprism-init"), { recursive: true });
   mkdirSync(join(root, "apps/api/internal/sysinfo"), { recursive: true });
   mkdirSync(join(root, "packages/api-contract"), { recursive: true });
@@ -225,7 +228,7 @@ test("sync-version updates package.json, build files, and README references and 
   assert.equal(JSON.parse(readFileSync(join(root, "package.json"), "utf8")).version, "0.1.1");
   assert.equal(
     readFileSync(join(root, "docs/README.md"), "utf8"),
-    "[v0.1.1](release-notes/v0.1.1-zh.md)\n",
+    "[v0.1.1](release-notes/v0.1.1-en.md)\n[v0.1.1](release-notes/v0.1.1-zh.md)\n",
   );
   assert.match(readFileSync(join(root, "README.md"), "utf8"), /zhiyingzzhou\/hoprism:0\.1\.1/);
   assert.match(readFileSync(join(root, "README.md"), "utf8"), /hoprism-docker-v0\.1\.1\.zip/);

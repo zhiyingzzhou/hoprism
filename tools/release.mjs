@@ -197,7 +197,7 @@ function syncReadmeReleaseRefs(version) {
   const index = join(repoRoot, "docs/README.md");
   writeFileSync(
     index,
-    readFileSync(index, "utf8").replace(/^.*\]\(release-notes\/v.*$/m, (line) =>
+    readFileSync(index, "utf8").replace(/^.*\]\(release-notes\/v.*$/gm, (line) =>
       line.replace(/v\d+\.\d+\.\d+/g, `v${version}`),
     ),
   );

@@ -144,9 +144,9 @@ test("2.5.10 navigation, typed remote options and editor changes survive refresh
   await expect(page.getByText("运行设置已更新", { exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "应用端口" })).toBeDisabled();
   expect((await lab.engine("/configs"))["mixed-port"]).toBe(mixedPort);
-  const traffic = await heldTraffic(mixedPort);
+  const traffic = await heldTraffic();
   try {
-    await traffic.open(0);
+    await traffic.open(0, mixedPort);
   } finally {
     await traffic.stop();
   }
