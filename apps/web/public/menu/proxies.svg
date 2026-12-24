@@ -1,13 +1,1 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 36 36" fill="none">
-  <defs>
-    <linearGradient id="bg-proxies" x1="0" y1="0" x2="36" y2="36" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#3b82f6"/>
-      <stop offset="1" stop-color="#1d4ed8"/>
-    </linearGradient>
-  </defs>
-  <rect width="36" height="36" rx="10" fill="url(#bg-proxies)"/>
-  <path d="M8.8 14.8a13.2 13.2 0 0 1 18.4 0" stroke="#ffffff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
-  <path d="M12.2 18.7a8.4 8.4 0 0 1 11.6 0" stroke="#ffffff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
-  <path d="M15.5 22.3a4 4 0 0 1 5 0" stroke="#ffffff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
-  <circle cx="18" cy="25.8" r="1.6" fill="#ffffff"/>
-</svg>
+<svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" fill="none" viewBox="0 0 36 36"><defs><linearGradient id="bg-proxies" x1="0" x2="36" y1="0" y2="36" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#3b82f6"/><stop offset="1" stop-color="#1d4ed8"/></linearGradient></defs><rect width="36" height="36" fill="url(#bg-proxies)" rx="10"/><path stroke="#fff" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" d="M8.8 14.8a13.2 13.2 0 0 1 18.4 0"/><path stroke="#fff" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" d="M12.2 18.7a8.4 8.4 0 0 1 11.6 0"/><path stroke="#fff" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" d="M15.5 22.3a4 4 0 0 1 5 0"/><circle cx="18" cy="25.8" r="1.6" fill="#fff"/></svg>
