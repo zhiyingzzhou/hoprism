@@ -727,10 +727,25 @@ test("security scan acceptance requires every scan for the tagged commit", async
       workflow_runs: [{ id: 21, status: "completed", conclusion: "success", event: "push" }],
     });
   };
-  const verify = () => verifyCiAcceptance({ commit, workflow: "security-scan.yml", fetchImpl });
+  const verify = (options = {}) =>
+    verifyCiAcceptance({ commit, workflow: "security-scan.yml", fetchImpl, ...options });
   assert.equal((await verify()).id, 21);
+
+  const imageScan = jobs.at(-1);
+  for (const status of ["queued", "in_progress"]) {
+    Object.assign(imageScan, { status, conclusion: null });
+    await assert.rejects(verify(), /missing passing "image-scan"/);
+    const run = await verify({
+      waitSeconds: 5,
+      sleep: async () => Object.assign(imageScan, { status: "completed", conclusion: "success" }),
+    });
+    assert.equal(run.id, 21);
+  }
+  const noRetry = { waitSeconds: 5, sleep: async () => assert.fail("unexpected retry") };
+  imageScan.conclusion = "failure";
+  await assert.rejects(verify(noRetry), /missing passing "image-scan"/);
   jobs.pop();
-  await assert.rejects(verify(), /missing passing "image-scan"/);
+  await assert.rejects(verify(noRetry), /missing passing "image-scan"/);
 });
 
 test("release signing validates key pairs and detects tampered public downloads", (t) => {

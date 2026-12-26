@@ -875,15 +875,26 @@ export async function verifyCiAcceptance({
       `/repos/${repository}/actions/runs/${latest.id}/jobs?per_page=100`,
     );
     const jobs = Array.isArray(jobsPayload?.jobs) ? jobsPayload.jobs : [];
+    // The jobs endpoint can lag behind a completed workflow run.
+    let jobsPending = false;
     for (const requiredJob of requiredJobs) {
       const matched = jobs.find((job) => job.name === requiredJob);
+      if (
+        (matched?.status === "queued" || matched?.status === "in_progress") &&
+        !matched.conclusion &&
+        Date.now() < deadline
+      ) {
+        jobsPending = true;
+        continue;
+      }
       if (matched?.status !== "completed" || matched.conclusion !== "success") {
         throw new Error(
           `Commit ${commit} ${workflow} run #${latest.run_number ?? latest.id} missing passing "${requiredJob}" job (status=${matched?.status ?? "missing"}, conclusion=${matched?.conclusion ?? "missing"}).`,
         );
       }
     }
-    return latest;
+    if (!jobsPending) return latest;
+    await sleep(pollIntervalMs);
   }
 }
 

@@ -35,6 +35,16 @@ test("backup history paginates local files, separates WebDAV and published revis
   await expect(records).toContainText(ids[0]);
   const confirm = page.getByRole("dialog", { name: "删除备份" });
   const remove = records.getByRole("button", { name: "删除备份" });
+  // Finish a list update as the confirmation closes, before focus returns to its opener.
+  await history.evaluate((frame) => {
+    const pending = frame.appendChild(document.createElement("span"));
+    const observer = new MutationObserver(() => {
+      if (frame.ariaHidden === "true") return;
+      observer.disconnect();
+      pending.remove();
+    });
+    observer.observe(frame, { attributes: true, attributeFilter: ["aria-hidden"] });
+  });
   await remove.focus();
   await remove.press("Enter");
   await expect(confirm).toBeVisible();

@@ -402,9 +402,17 @@ function DialogFrame({
           event.preventDefault();
           const target = returnFocusTo?.current ?? openerRef.current;
           openerRef.current = null;
+          if (!target?.isConnected) return;
           const active = document.activeElement;
-          if (active && active !== document.body && active !== document.documentElement) return;
-          if (target?.isConnected) target.focus({ preventScroll: true });
+          // Radix can focus the parent frame during a DOM update before this callback runs.
+          if (
+            !active ||
+            active === document.body ||
+            active === document.documentElement ||
+            active === target.closest('[data-slot="dialog-content"]')
+          ) {
+            target.focus({ preventScroll: true });
+          }
         }}
       >
         {children}
