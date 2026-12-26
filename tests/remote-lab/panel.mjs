@@ -3,13 +3,26 @@ import { expect } from "@playwright/test";
 const startupTimeout = 12_000;
 const startupAPI = /^\/api\/(?:auth\/session|settings|backends(?:\/[^/]+\/(?:profiles|state))?)$/;
 
+class NetworkChangedError extends Error {}
+
 // The entry module can still be awaiting its locale after the load event.
 // Navigation, mounting and the first usable control share one deadline.
 export async function openPanel(ready, url) {
+  const deadline = AbortSignal.timeout(startupTimeout);
+  try {
+    await navigate(ready, url, deadline);
+  } catch (error) {
+    if (deadline.aborted || !(error.cause instanceof NetworkChangedError)) throw error;
+    console.warn(`${error.message}. Retrying panel navigation once.`);
+    await navigate(ready, url, deadline);
+  }
+}
+
+async function navigate(ready, url, deadline) {
   const page = ready.page();
   const { origin, pathname } = new URL(url ?? page.url());
   const failure = new AbortController();
-  const signal = AbortSignal.any([failure.signal, AbortSignal.timeout(startupTimeout)]);
+  const signal = AbortSignal.any([failure.signal, deadline]);
   const options = { waitUntil: "domcontentloaded", signal };
   function startupPath(request) {
     const target = new URL(request.url());
@@ -19,7 +32,13 @@ export async function openPanel(ready, url) {
   }
   const reject = (request, reason) => {
     const path = startupPath(request);
-    if (path) failure.abort(new Error(`${path} ${reason}`));
+    if (!path) return;
+    const message = `${path} ${reason}`;
+    failure.abort(
+      reason === "net::ERR_NETWORK_CHANGED" && request.method() === "GET"
+        ? new NetworkChangedError(message)
+        : new Error(message),
+    );
   };
   const onResponse = (response) => {
     if (response.status() >= 400) reject(response.request(), `HTTP ${response.status()}`);
