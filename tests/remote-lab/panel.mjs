@@ -1,3 +1,4 @@
+import { setTimeout as delay } from "node:timers/promises";
 import { expect } from "@playwright/test";
 
 const startupTimeout = 12_000;
@@ -9,12 +10,17 @@ class NetworkChangedError extends Error {}
 // Navigation, mounting and the first usable control share one deadline.
 export async function openPanel(ready, url) {
   const deadline = AbortSignal.timeout(startupTimeout);
+  const target = url ?? ready.page().url();
   try {
     await navigate(ready, url, deadline);
   } catch (error) {
     if (deadline.aborted || !(error.cause instanceof NetworkChangedError)) throw error;
     console.warn(`${error.message}. Retrying panel navigation once.`);
-    await navigate(ready, url, deadline);
+    // Unload the interrupted document before listening for the retry. Chromium
+    // can report several failed assets for one network change.
+    await ready.page().goto("about:blank", { signal: deadline });
+    await delay(500, undefined, { signal: deadline });
+    await navigate(ready, target, deadline);
   }
 }
 
