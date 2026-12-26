@@ -87,7 +87,7 @@ func profileDigest(input, config []byte) string {
 }
 
 func (s *Server) saveProfile(ctx context.Context, id string, input contract.ProfileInput, fetch bool, via string) (contract.Profile, error) {
-	entry, summary, err := s.prepareProfile(ctx, id, input, fetch, via, s)
+	entry, summary, err := s.prepareProfile(ctx, id, input, fetch, via, s, nil)
 	if err == nil {
 		err = entry.store(ctx, s.db)
 	}
@@ -127,7 +127,7 @@ func (s *Server) subscriptionProxy(ctx context.Context, address string, options 
 	return http.ProxyFromEnvironment(request)
 }
 
-func (s *Server) prepareProfile(ctx context.Context, id string, input contract.ProfileInput, fetch bool, via string, controller *Server) (profileRecord, contract.Profile, error) {
+func (s *Server) prepareProfile(ctx context.Context, id string, input contract.ProfileInput, fetch bool, via string, controller *Server, snapshot []byte) (profileRecord, contract.Profile, error) {
 	entry := profileRecord{id: id, backend: controller.instanceID()}
 	var summary contract.Profile
 	var trusted []string
@@ -153,21 +153,15 @@ func (s *Server) prepareProfile(ctx context.Context, id string, input contract.P
 		return entry, summary, err
 	}
 	entry.enhancementsDigest = enhancementsDigest(global)
-	if len(input.Name) > 160 || len(ptr(input.Desc)) > 2048 || input.Interval < 0 || input.Interval > 525600 {
-		return entry, summary, problem.NewLocalizedError("INVALID_PROFILE_META", "", "名称或更新间隔无效", "Invalid profile name or refresh interval.")
+	if err := validateProfileMetadata(input); err != nil {
+		return entry, summary, err
 	}
 	input.Revision = nil
 	input.PreserveContent = nil
-	if input.Url != "" && !netutil.ValidHTTPURL(input.Url) {
-		return entry, summary, subscription.SourceIssueLocalized(contract.SourceURL, "", "订阅链接无效，请填写完整的 HTTP 或 HTTPS 地址，不带用户名或片段。", "Invalid subscription URL; enter a complete HTTP or HTTPS address without credentials or fragments.")
-	}
 	options := ptr(input.Option)
-	if ptr(options.TimeoutSeconds) < 0 || ptr(options.TimeoutSeconds) > maxProfileTimeoutSeconds || len(ptr(options.UserAgent)) > 512 || strings.ContainsAny(ptr(options.UserAgent), "\r\n") || (ptr(options.WithProxy) && ptr(options.SelfProxy)) {
-		return entry, summary, problem.NewLocalizedError("INVALID_FETCH_OPTIONS", "", "订阅下载选项无效（超时范围 1–300 秒；代理选项互斥）", "Invalid subscription fetch options (timeout 1–300s; proxy options are mutually exclusive).")
-	}
 	var upstream *url.URL
 	var fetchErr error
-	if input.Url != "" && via != "offline" {
+	if input.Url != "" && via != "offline" && snapshot == nil {
 		upstream, fetchErr = controller.subscriptionProxy(ctx, input.Url, options, via)
 		if fetchErr != nil {
 			return entry, summary, subscription.SourceIssueLocalized(contract.SourceProxy, subscription.SourceHost(input.Url), "无法取得代理地址。使用内核代理时，请检查当前实例的 HTTP 或混合端口。使用系统代理时，请检查管理服务的代理设置。", "Unable to resolve proxy address. Verify the core's HTTP/mixed port or panel proxy configuration.")
@@ -218,7 +212,7 @@ func (s *Server) prepareProfile(ctx context.Context, id string, input contract.P
 	}
 	dnsPolicy := providerDNSPolicy(obj(source["dns"]))
 	var trace []contract.ScriptEntry
-	cfg, err := normalizeProfilePooled(ctx, controller.jsPool, controller.scriptSlots, input, source, trusted, settings, global, &trace)
+	cfg, err := normalizeProfile(ctx, controller.scriptSlots, input, source, trusted, settings, global, &trace, snapshot)
 	if err != nil {
 		return entry, summary, err
 	}
@@ -390,7 +384,7 @@ func (s *Server) ImportProfile(w http.ResponseWriter, r *http.Request, backend s
 	ctx, cancel := profileRequestContext(w, r)
 	defer cancel()
 	id := key()
-	entry, summary, err := scoped.prepareProfile(ctx, id, input, input.Content == "", via, scoped)
+	entry, summary, err := scoped.prepareProfile(ctx, id, input, input.Content == "", via, scoped, nil)
 	if err != nil {
 		subscription.WriteFailure(w, r, err)
 		return
@@ -515,66 +509,46 @@ func (s *Server) EditProfile(w http.ResponseWriter, r *http.Request, backend, id
 	expectedGen := requestGeneration(r.Context())
 	expectedSource := headerPtr(r, "X-Hoprism-Source")
 
-	var stored contract.ProfileInput
-	var rawInput, rawConfig []byte
-	if err := scoped.withDBCommitLock(expectedGen, backend, expectedSource, true, func() error {
-		var loadErr error
-		stored, rawInput, rawConfig, loadErr = scoped.profileRow(id)
-		return loadErr
-	}); err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			problem.WriteCoded(w, r, http.StatusNotFound, "PROFILE_NOT_FOUND", "没有此订阅", "Profile not found.")
-			return
-		}
-		if errors.Is(err, errGenerationChanged) || errors.Is(err, problem.ErrSourceChanged) {
-			problem.WriteErr(w, r, http.StatusConflict, err)
-			return
-		}
-		subscription.WriteFailure(w, r, err)
-		return
-	}
-
-	preserveOnly := ptr(input.PreserveContent)
-	fetch, revErr := applyProfileEditRevision(&input, stored, rawInput, rawConfig)
-	if revErr != nil {
-		problem.WriteErr(w, r, http.StatusConflict, revErr)
-		return
-	}
-
-	baselineToken := profileRevisionToken(stored, rawInput, rawConfig)
-	if preserveOnly && !fetch && len(rawConfig) > 0 {
-		if fastErr := scoped.tryFastMetadataEdit(r, backend, id, input, rawConfig, baselineToken, expectedGen, expectedSource); fastErr == nil {
-			problem.WriteJSON(w, http.StatusNoContent, nil)
-			return
-		} else if !errors.Is(fastErr, errFastEditSkipped) {
-			if errors.Is(fastErr, sql.ErrNoRows) {
-				problem.WriteCoded(w, r, http.StatusNotFound, "PROFILE_NOT_FOUND", "没有此订阅", "Profile not found.")
-				return
-			}
-			if errors.Is(fastErr, errProfileConflict) || errors.Is(fastErr, errGenerationChanged) || errors.Is(fastErr, problem.ErrSourceChanged) {
-				problem.WriteErr(w, r, http.StatusConflict, fastErr)
-				return
-			}
-			subscription.WriteFailure(w, r, fastErr)
-			return
-		}
-	}
-
-	ctx, cancel := profileRequestContext(w, r)
-	defer cancel()
-	entry, _, err := scoped.prepareProfile(ctx, id, input, fetch, "configured", scoped)
-	if err != nil {
-		subscription.WriteFailure(w, r, err)
-		return
-	}
-
-	if err := scoped.withDBCommitLock(expectedGen, backend, expectedSource, true, func() error {
-		if err := scoped.storeProfileRevision(ctx, entry, baselineToken); err != nil {
+	var fetch bool
+	var baseline string
+	var snapshot []byte
+	err := scoped.withDBCommitLock(expectedGen, backend, expectedSource, true, func() error {
+		stored, rawInput, rawConfig, err := scoped.profileRow(id)
+		if err != nil {
 			return err
 		}
-		scoped.recordAudit(r, "profile.edit", backend, id, "ok", "{}")
+		preserve := ptr(input.PreserveContent)
+		fetch, err = applyProfileEditRevision(&input, stored, rawInput, rawConfig)
+		if err != nil {
+			return err
+		}
+		if preserve && len(rawConfig) > 0 {
+			err = scoped.tryFastMetadataEdit(r, backend, id, input, stored, rawConfig)
+			if !errors.Is(err, errFastEditSkipped) {
+				return err
+			}
+			snapshot = rawConfig
+		}
+		baseline = profileRevisionToken(stored, rawInput, rawConfig)
 		return nil
-	}); err != nil {
+	})
+	if err == nil && baseline != "" {
+		// Run scripts outside the commit lock and recheck the revision before saving.
+		ctx, cancel := profileRequestContext(w, r)
+		defer cancel()
+		var entry profileRecord
+		entry, _, err = scoped.prepareProfile(ctx, id, input, fetch, "configured", scoped, snapshot)
+		if err == nil {
+			err = scoped.withDBCommitLock(expectedGen, backend, expectedSource, true, func() error {
+				if err := scoped.storeProfileRevision(ctx, entry, baseline); err != nil {
+					return err
+				}
+				scoped.recordAudit(r, "profile.edit", backend, id, "ok", "{}")
+				return nil
+			})
+		}
+	}
+	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			problem.WriteCoded(w, r, http.StatusNotFound, "PROFILE_NOT_FOUND", "没有此订阅", "Profile not found.")
 			return
@@ -604,7 +578,7 @@ func (s *Server) editProfile(ctx context.Context, id string, input contract.Prof
 	if revErr != nil {
 		return revErr
 	}
-	entry, _, err := s.prepareProfile(ctx, id, input, fetch && derivedFetch, "configured", s)
+	entry, _, err := s.prepareProfile(ctx, id, input, fetch && derivedFetch, "configured", s, nil)
 	if err != nil {
 		return err
 	}
@@ -614,15 +588,7 @@ func (s *Server) editProfile(ctx context.Context, id string, input contract.Prof
 
 var errFastEditSkipped = errors.New("fast metadata edit skipped")
 
-func (s *Server) tryFastMetadataEdit(
-	r *http.Request,
-	backend, id string,
-	input contract.ProfileInput,
-	rawConfig []byte,
-	baselineToken string,
-	expectedGen string,
-	expectedSource *string,
-) error {
+func validateProfileMetadata(input contract.ProfileInput) error {
 	if len(input.Name) > 160 || len(ptr(input.Desc)) > 2048 || input.Interval < 0 || input.Interval > 525600 {
 		return problem.NewLocalizedError("INVALID_PROFILE_META", "", "名称或更新间隔无效", "Invalid profile name or refresh interval.")
 	}
@@ -633,9 +599,27 @@ func (s *Server) tryFastMetadataEdit(
 	if ptr(options.TimeoutSeconds) < 0 || ptr(options.TimeoutSeconds) > maxProfileTimeoutSeconds || len(ptr(options.UserAgent)) > 512 || strings.ContainsAny(ptr(options.UserAgent), "\r\n") || (ptr(options.WithProxy) && ptr(options.SelfProxy)) {
 		return problem.NewLocalizedError("INVALID_FETCH_OPTIONS", "", "订阅下载选项无效（超时范围 1–300 秒；代理选项互斥）", "Invalid subscription fetch options (timeout 1–300s; proxy options are mutually exclusive).")
 	}
+	return nil
+}
+
+// Called under the same commit lock as the revision check.
+func (s *Server) tryFastMetadataEdit(r *http.Request, backend, id string, input, prevInput contract.ProfileInput, rawConfig []byte) error {
+	if err := validateProfileMetadata(input); err != nil {
+		return err
+	}
 	if strings.TrimSpace(input.Name) == "" {
 		return errFastEditSkipped
 	}
+	if input.Name != prevInput.Name {
+		global, err := s.enhancements()
+		if err != nil {
+			return err
+		}
+		if !trivialScript(ptr(input.Script)) || !trivialScript(global.Script) {
+			return errFastEditSkipped
+		}
+	}
+	options := ptr(input.Option)
 	if input.Option != nil && options.AllowAutoUpdate != nil && input.Interval == 0 {
 		input.Interval = 1440
 	}
@@ -643,57 +627,47 @@ func (s *Server) tryFastMetadataEdit(
 	if err != nil {
 		return err
 	}
-	return s.withDBCommitLock(expectedGen, backend, expectedSource, true, func() error {
-		var prevSummaryRaw, prevInputRaw, prevConfigRaw []byte
-		if qErr := s.reader().QueryRowContext(r.Context(), `SELECT summary, input, config FROM profiles WHERE backend=? AND id=?`, s.instanceID(), id).Scan(&prevSummaryRaw, &prevInputRaw, &prevConfigRaw); qErr != nil {
-			return qErr
+	var prevSummaryRaw []byte
+	if err := s.reader().QueryRowContext(r.Context(), `SELECT summary FROM profiles WHERE backend=? AND id=?`, s.instanceID(), id).Scan(&prevSummaryRaw); err != nil {
+		return err
+	}
+	var meta storedProfile
+	if json.Unmarshal(prevSummaryRaw, &meta) != nil {
+		return errFastEditSkipped
+	}
+	updated := time.Now().UTC()
+	meta.Name = input.Name
+	meta.Desc = input.Desc
+	meta.Remote = input.Url != ""
+	meta.Interval = input.Interval
+	meta.AutoUpdate = options.AllowAutoUpdate
+	meta.Updated = updated.Format(time.RFC3339Nano)
+	meta.Status = "ready"
+	meta.NextUpdate = profileNextAfter(meta.Profile, updated)
+	if input.Url != "" {
+		if address, parseErr := url.Parse(input.Url); parseErr == nil {
+			host := address.Host
+			meta.Host = &host
 		}
-		var prevInput contract.ProfileInput
-		if json.Unmarshal(prevInputRaw, &prevInput) != nil {
-			return errFastEditSkipped
-		}
-		if profileRevisionToken(prevInput, prevInputRaw, prevConfigRaw) != baselineToken {
-			return errProfileConflict
-		}
-		var meta storedProfile
-		if json.Unmarshal(prevSummaryRaw, &meta) != nil {
-			return errFastEditSkipped
-		}
-		updated := time.Now().UTC()
-		meta.Name = input.Name
-		meta.Desc = input.Desc
-		meta.Remote = input.Url != ""
-		meta.Interval = input.Interval
-		meta.AutoUpdate = options.AllowAutoUpdate
-		meta.Updated = updated.Format(time.RFC3339Nano)
-		meta.Status = "ready"
-		meta.NextUpdate = profileNextAfter(meta.Profile, updated)
-		if input.Url != "" {
-			if address, parseErr := url.Parse(input.Url); parseErr == nil {
-				host := address.Host
-				meta.Host = &host
-			}
-			if prevInput.Url != input.Url {
-				meta.Usage = nil
-				meta.Home = nil
-			}
-		} else {
-			meta.Host = nil
+		if prevInput.Url != input.Url {
 			meta.Usage = nil
 			meta.Home = nil
 		}
-		meta.DraftHash = profileDigest(newInput, prevConfigRaw)
-		newSummary, mErr := json.Marshal(meta)
-		if mErr != nil {
-			return mErr
-		}
-		if _, uErr := s.db.ExecContext(r.Context(), `UPDATE profiles SET input=?, summary=? WHERE backend=? AND id=?`, newInput, newSummary, s.instanceID(), id); uErr != nil {
-			return uErr
-		}
-		s.recordAudit(r, "profile.edit", backend, id, "ok", "{}")
-		_ = rawConfig
-		return nil
-	})
+	} else {
+		meta.Host = nil
+		meta.Usage = nil
+		meta.Home = nil
+	}
+	meta.DraftHash = profileDigest(newInput, rawConfig)
+	newSummary, mErr := json.Marshal(meta)
+	if mErr != nil {
+		return mErr
+	}
+	if _, uErr := s.db.ExecContext(r.Context(), `UPDATE profiles SET input=?, summary=? WHERE backend=? AND id=?`, newInput, newSummary, s.instanceID(), id); uErr != nil {
+		return uErr
+	}
+	s.recordAudit(r, "profile.edit", backend, id, "ok", "{}")
+	return nil
 }
 
 func (s *Server) storeProfileRevision(ctx context.Context, entry profileRecord, baseline string) error {

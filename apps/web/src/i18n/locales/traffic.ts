@@ -24,6 +24,7 @@ export const trafficZh = {
   "conn.field.destinationType": "地址类型",
   "conn.field.remote": "远程目标",
   "conn.field.user": "入站用户",
+  "conn.closeBatchFailed": "已断开 {closed} 条，{missing} 条已不存在，{failed} 条失败",
   "conn.closePartialFailed": "已发送 {sent} 项，{failed} 项失败，请查看最新连接",
   "conn.dragField": "拖动{label}",
   "conn.dragReorderTooltip": "拖动调整顺序",

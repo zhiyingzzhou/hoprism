@@ -72,7 +72,7 @@ export type CoreOpMap = {
   select: undefined;
   close: undefined;
   closeAll: undefined;
-  closeBatch: { closed?: string[]; failed?: Record<string, string> };
+  closeBatch: { closed: number; missing: number; failed: number };
   rulesSummary: Models["RulesSummary"];
   flushDNS: undefined;
   flushFakeIP: undefined;

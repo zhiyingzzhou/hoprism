@@ -22,12 +22,19 @@ test("core responses distinguish native lists, empty commands, and malformed dat
     ["rules", { rules: [null] }],
     ["config", undefined],
     ["connections", {}],
+    ["closeBatch", undefined],
+    ["closeBatch", { closed: 1 }],
+    ["closeBatch", { closed: 1, missing: -1, failed: 0 }],
     ["groupDelay", { a: Infinity }],
     ["dns", { Answer: [1] }],
   ]) {
     assert.equal(validCoreResponse("mihomo", op, payload), false, op);
   }
   assert.equal(validCoreResponse("mihomo", "close", undefined), true);
+  assert.equal(
+    validCoreResponse("mihomo", "closeBatch", { closed: 1, missing: 2, failed: 0 }),
+    true,
+  );
   assert.equal(validCoreResponse("mihomo", "connections", { connections: null }), true);
   assert.equal(validCoreResponse("mihomo", "proxies", { proxies: { a: { name: "a" } } }), true);
   assert.equal(validCoreResponse("dae", "flows", []), true);

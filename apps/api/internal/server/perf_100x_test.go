@@ -15,7 +15,6 @@ import (
 
 	"hoprism/internal/contract"
 	"hoprism/internal/pac"
-	"hoprism/internal/platform/jsbox"
 )
 
 func makeLargeScriptConfig(nodes int) object {
@@ -41,8 +40,7 @@ func makeLargeScriptConfig(nodes int) object {
 	}
 }
 
-func TestQuickJSLazyProxyParity(t *testing.T) {
-	pool := jsbox.NewPool(2)
+func TestQuickJSConfigAndIsolation(t *testing.T) {
 	slots := make(chan struct{}, 2)
 
 	// 1. Lightweight edit without touching heavy sections preserves exact proxies & rules.
@@ -52,7 +50,7 @@ func TestQuickJSLazyProxyParity(t *testing.T) {
 		config.hosts[name] = "updated";
 		return config;
 	}`
-	out1, err := runProfileScriptPooled(t.Context(), pool, slots, cfg1, "p1", lightScript, nil)
+	out1, err := runProfileScript(t.Context(), slots, cfg1, "p1", lightScript, nil)
 	if err != nil {
 		t.Fatalf("light script failed: %v", err)
 	}
@@ -73,7 +71,7 @@ func TestQuickJSLazyProxyParity(t *testing.T) {
 		delete config.rules;
 		return config;
 	}`
-	out2, err := runProfileScriptPooled(t.Context(), pool, slots, cfg2, "p2", heavyScript, nil)
+	out2, err := runProfileScript(t.Context(), slots, cfg2, "p2", heavyScript, nil)
 	if err != nil {
 		t.Fatalf("heavy script failed: %v", err)
 	}
@@ -84,21 +82,21 @@ func TestQuickJSLazyProxyParity(t *testing.T) {
 		t.Fatalf("expected rules to be deleted")
 	}
 
-	// 3. Global pollution discards pooled runtime so next call stays isolated.
+	// 3. Mutating an existing prototype must not affect the next script.
 	polluteScript := `function main(config) {
-		globalThis.leakedSecret = "should-not-persist";
+		Object.prototype.leakedSecret = "should-not-persist";
 		config.pollutedRun = true;
 		return config;
 	}`
-	if _, err := runProfileScriptPooled(t.Context(), pool, slots, object{}, "p3", polluteScript, nil); err != nil {
+	if _, err := runProfileScript(t.Context(), slots, object{}, "p3", polluteScript, nil); err != nil {
 		t.Fatalf("pollute script failed: %v", err)
 	}
 	verifyScript := `function main(config) {
-		if ("leakedSecret" in globalThis) throw new Error("global leak persisted");
+		if ("leakedSecret" in config) throw new Error("global leak persisted");
 		config.clean = true;
 		return config;
 	}`
-	out4, err := runProfileScriptPooled(t.Context(), pool, slots, object{}, "p4", verifyScript, nil)
+	out4, err := runProfileScript(t.Context(), slots, object{}, "p4", verifyScript, nil)
 	if err != nil || out4["clean"] != true {
 		t.Fatalf("expected clean isolated context after pollution, got out=%v err=%v", out4, err)
 	}
@@ -193,10 +191,10 @@ func TestMemoryCeiling48MiBUnderLoad(t *testing.T) {
 						t.Errorf("rulesSummary status=%d body=%s", w.Code, w.Body.String())
 					}
 				} else if i < 2 {
-					if _, err := enhanceProfilePooled(context.Background(), s.jsPool, s.scriptSlots, largeCfg, "mem", nil, contract.Enhancements{
+					if _, err := enhanceProfile(context.Background(), s.scriptSlots, largeCfg, "mem", nil, contract.Enhancements{
 						Script: `function main(c){ c.mode = "rule"; return c; }`,
 					}); err != nil {
-						t.Errorf("enhanceProfilePooled error: %v", err)
+						t.Errorf("enhanceProfile error: %v", err)
 					}
 				} else {
 					req := httptest.NewRequest(http.MethodGet, "http://localhost/api/backends/primary/proxy-pac/"+pacToken+"/proxy.pac", nil)
@@ -222,32 +220,13 @@ func TestMemoryCeiling48MiBUnderLoad(t *testing.T) {
 }
 
 func BenchmarkProfileScript5000Nodes_LightEdit(b *testing.B) {
-	pool := jsbox.NewPool(2)
-	slots := make(chan struct{}, 2)
-	cfg := makeLargeScriptConfig(5000)
-	script := `function main(config, name) { config.mode = "rule"; config.hosts[name] = "ok"; return config; }`
-	// Warm pool once.
-	_, err := runProfileScriptPooled(b.Context(), pool, slots, cfg, "warm", script, nil)
-	if err != nil {
-		b.Fatal(err)
-	}
-	b.ReportAllocs()
-	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
-		if _, err := runProfileScriptPooled(b.Context(), pool, slots, cfg, "bench", script, nil); err != nil {
-			b.Fatal(err)
-		}
-	}
-}
-
-func BenchmarkProfileScript5000Nodes_Unpooled(b *testing.B) {
 	slots := make(chan struct{}, 2)
 	cfg := makeLargeScriptConfig(5000)
 	script := `function main(config, name) { config.mode = "rule"; config.hosts[name] = "ok"; return config; }`
 	b.ReportAllocs()
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		if _, err := runProfileScriptPooled(b.Context(), nil, slots, cfg, "bench", script, nil); err != nil {
+		if _, err := runProfileScript(b.Context(), slots, cfg, "bench", script, nil); err != nil {
 			b.Fatal(err)
 		}
 	}
@@ -335,6 +314,21 @@ func BenchmarkServeProxyPAC304(b *testing.B) {
 		s.ServeProxyPAC(w, req, "primary", pacToken)
 		if w.Code != http.StatusNotModified {
 			b.Fatalf("expected 304, got %d body=%s", w.Code, bytes.TrimSpace(w.Body.Bytes()))
+		}
+	}
+}
+
+func TestProfileScriptPropertySemantics(t *testing.T) {
+	for _, change := range []string{
+		`c.rules=["MATCH,REJECT"]`,
+		`Object.defineProperty(c,"rules",{value:["MATCH,REJECT"], enumerable:true, writable:true, configurable:true})`,
+		`c.rules[0]="MATCH,REJECT"; Object.freeze(c)`,
+	} {
+		cfg := object{"rules": []any{"MATCH,DIRECT"}}
+		got, err := runProfileScript(t.Context(), nil, cfg, "test", "function main(c){"+change+";return c}", nil)
+		rules := array(got["rules"])
+		if err != nil || len(rules) != 1 || rules[0] != "MATCH,REJECT" {
+			t.Errorf("%s: %v, %v", change, got, err)
 		}
 	}
 }

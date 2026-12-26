@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
@@ -323,5 +324,71 @@ func TestCoreProbeRejectsNonPublicLiteralIPs(t *testing.T) {
 	}
 	if code := probe("169.254.169.254"); code != http.StatusBadRequest {
 		t.Fatalf("restricted metadata IP must remain blocked even if trusted, got %d", code)
+	}
+}
+
+func TestCloseBatchResultsAndAudit(t *testing.T) {
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method + " " + r.URL.Path {
+		case "DELETE /connections/ok":
+			w.WriteHeader(204)
+		case "DELETE /connections/gone":
+			w.WriteHeader(404)
+		default:
+			w.WriteHeader(500)
+		}
+	}))
+	defer up.Close()
+	app := isolatedApp(t, up.URL)
+	for _, tc := range []struct {
+		ids                             []string
+		status, closed, missing, failed int
+		result                          string
+	}{
+		{[]string{"ok", "ok", "gone", "failed"}, 200, 1, 1, 1, "error"},
+		{[]string{"failed"}, 500, 0, 0, 1, "error"},
+		{[]string{"gone", "failed"}, 200, 0, 1, 1, "error"},
+		{[]string{"ok", "gone"}, 200, 1, 1, 0, "ok"},
+		{[]string{"gone"}, 200, 0, 1, 0, "ok"},
+	} {
+		res := requestWorkspace(t, app, "POST", "/backends/primary/core", object{"op": "closeBatch", "body": object{"ids": tc.ids}}, "", tc.status)
+		var result, detail string
+		if err := app.db.QueryRow("SELECT result,detail FROM audit_logs WHERE action='core.closeBatch' ORDER BY id DESC LIMIT 1").Scan(&result, &detail); err != nil {
+			t.Fatal(err)
+		}
+		if result != tc.result {
+			t.Errorf("%v: audit result %q", tc.ids, result)
+		}
+		want := map[string]int{"closed": tc.closed, "missing": tc.missing, "failed": tc.failed}
+		for _, raw := range []string{detail, res.Body.String()} {
+			var got map[string]int
+			if json.Unmarshal([]byte(raw), &got) != nil || !maps.Equal(got, want) {
+				t.Errorf("%v: got %s, want %v", tc.ids, raw, want)
+			}
+			if tc.status != 200 {
+				break
+			}
+		}
+	}
+}
+
+func TestCloseBatchCancellationStopsDispatch(t *testing.T) {
+	up := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, _ *http.Request) {
+		t.Error("sent a delete after cancellation")
+	}))
+	defer up.Close()
+	app := isolatedApp(t, up.URL)
+	ep, err := app.endpoint("primary")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	r := httptest.NewRequestWithContext(ctx, "POST", "/", nil)
+	app.handleCloseBatch(httptest.NewRecorder(), r, ep, object{"ids": []any{"one", "two"}})
+	var result string
+	var failed int
+	if err := app.db.QueryRow("SELECT result,json_extract(detail,'$.failed') FROM audit_logs WHERE action='core.closeBatch'").Scan(&result, &failed); err != nil || result != "error" || failed != 2 {
+		t.Fatalf("cancelled batch audit: %q %d %v", result, failed, err)
 	}
 }

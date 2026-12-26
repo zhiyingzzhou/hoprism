@@ -137,7 +137,7 @@ jobs:
           persist-credentials: false
 
       - name: Set up Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
 
@@ -162,9 +162,7 @@ jobs:
               echo "${tag} must point at the release branch HEAD ${HEAD_SHA}." >&2
               exit 1
             fi
-            gh release view "$tag" --json isDraft,isPrerelease --jq '.isDraft == false and .isPrerelease' | grep -qx true
-            gh run list --workflow release-publish.yml --event push --commit "$HEAD_SHA" --limit 100 --json headBranch,conclusion,databaseId \
-              | jq -e --arg tag "$tag" 'map(select(.headBranch == $tag)) | max_by(.databaseId).conclusion == "success"'
+            bash tools/verify-rc.sh "$tag"
           elif git show-ref --verify --quiet "refs/tags/$tag"; then
             echo "Tag $tag already exists. Use the next RC number." >&2
             exit 1

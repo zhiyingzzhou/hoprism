@@ -422,6 +422,28 @@ func TestNativeProvidersKeepRefreshAndConstrainHeaders(test *testing.T) {
 	if !sawStart || sawRedirect || indexNodes(raw)["Feed / Nimbus"] == nil {
 		test.Fatal("provider indexing or redirect header separation failed")
 	}
+	snapshot, err := json.Marshal(raw)
+	if err != nil {
+		test.Fatal(err)
+	}
+	// The cached provider can be reused on a metadata edit, but only for the same request.
+	for _, changed := range []bool{false, true} {
+		input := ProfileInput{Url: server.URL + "/base", Content: content}
+		if changed {
+			input.Content = strings.Replace(content, "[private]", "[changed]", 1)
+		}
+		source, err := parseProfileSource(input)
+		if err != nil {
+			test.Fatal(err)
+		}
+		cached, err := normalizeProfile(test.Context(), nil, input, source, nil, subscriptionFetch{Offline: true}, Enhancements{}, nil, snapshot)
+		if changed && err == nil {
+			test.Fatal("reused nodes for changed request headers")
+		}
+		if !changed && (err != nil || indexNodes(cached)["Feed / Nimbus"] == nil) {
+			test.Fatalf("provider not restored from snapshot: %v", err)
+		}
+	}
 	candidate := allowedOverlay(object{}, raw)
 	feed := obj(obj(candidate["proxy-providers"])["Feed"])
 	if feed["type"] != "http" || feed["url"] != server.URL+"/nodes" || feed["path"] != nil || feed["header"] == nil || feed["payload"] != nil || candidate[providerIndexField] != nil {
@@ -950,5 +972,63 @@ func TestActivateAutoBootstrapsMinimalBaseline(test *testing.T) {
 	errRec := customReq("PUT", "state", Activation{Profile: customProfile.Id, Hops: []Hop{}, ExpectedVersion: customState.Version}, 409)
 	if !strings.Contains(errRec.Body.String(), "BASELINE_REQUIRED") {
 		test.Fatalf("expected BASELINE_REQUIRED for custom core, got %s", errRec.Body.String())
+	}
+}
+
+func TestRenameRebuildsScriptedProfileFromSavedContent(t *testing.T) {
+	const script = `function main(c, name) {
+   if (name === "invalid") throw new Error("invalid name")
+   c.rules = ["DOMAIN," + name + ".example,DIRECT", "MATCH,DIRECT"]
+   return c
+ }`
+	for _, scope := range []string{"local", "global"} {
+		t.Run(scope, func(t *testing.T) {
+			up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				t.Errorf("unexpected controller request: %s", r.URL.Path)
+				w.WriteHeader(500)
+			}))
+			defer up.Close()
+			app := isolatedApp(t, up.URL)
+			scoped := app.forBackend("primary")
+			input := object{"name": "old", "content": "rules: ['MATCH,DIRECT']", "url": "", "interval": 0, "override": "", "script": script}
+			if scope == "global" {
+				encoded, _ := json.Marshal(object{"script": script})
+				if _, err := app.db.Exec("INSERT OR REPLACE INTO kv VALUES(?,?)", scoped.libraryKey("profile-enhancements"), string(encoded)); err != nil {
+					t.Fatal(err)
+				}
+				delete(input, "script")
+				input["url"] = "https://subscription.example/remote"
+			}
+			const path = "/backends/primary/profiles"
+			created := requestWorkspace(t, app, "POST", path, input, "", 201)
+			var profile struct{ Id string }
+			if err := json.Unmarshal(created.Body.Bytes(), &profile); err != nil {
+				t.Fatal(err)
+			}
+			target := path + "/" + profile.Id
+			for _, edit := range []struct {
+				name   string
+				status int
+			}{{"new", 204}, {"invalid", 422}} {
+				var body object
+				if err := json.Unmarshal(requestWorkspace(t, app, "GET", target, nil, "", 200).Body.Bytes(), &body); err != nil {
+					t.Fatal(err)
+				}
+				body["name"], body["preserveContent"] = edit.name, true
+				if scope == "global" {
+					body["option"] = object{"self_proxy": true}
+				}
+				requestWorkspace(t, app, "PUT", target, body, "", edit.status)
+				stored, _, _, err := scoped.profileRow(profile.Id)
+				if err != nil || stored.Name != "new" {
+					t.Fatalf("name after %s: %s, %v", edit.name, stored.Name, err)
+				}
+				cfg, err := scoped.publicationProfile(profile.Id)
+				rules := array(cfg["rules"])
+				if err != nil || len(rules) != 2 || rules[0] != "DOMAIN,new.example,DIRECT" {
+					t.Fatalf("rules after %s: %v, %v", edit.name, rules, err)
+				}
+			}
+		})
 	}
 }

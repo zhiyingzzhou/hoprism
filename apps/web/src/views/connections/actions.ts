@@ -13,13 +13,21 @@ export async function closeConnections(
   if (backend.kind !== "dae") {
     try {
       signal?.throwIfAborted();
-      await core(backend, "closeBatch", { body: { ids: targets } }, signal);
+      const counts = await core(backend, "closeBatch", { body: { ids: targets } }, signal);
+      signal?.throwIfAborted();
+      if (counts.closed + counts.missing + counts.failed !== targets.length)
+        throw new Error(tr("app.core.invalidResponse"));
+      if (counts.failed) throw new Error(tr("conn.closeBatchFailed", counts));
       return;
     } catch (error) {
-      if (signal?.aborted) throw error;
-      if (error instanceof ApiError && error.controller?.reason === "source_changed") throw error;
-      if (error instanceof ApiError && error.status === 403) throw error;
-      // Fall through to individual close calls for older/incompatible servers or unit mocks.
+      // Only panels predating closeBatch are safe to retry one ID at a time.
+      if (
+        signal?.aborted ||
+        !(error instanceof ApiError) ||
+        error.status !== 400 ||
+        error.code !== "CORE_UNSUPPORTED_OP"
+      )
+        throw error;
     }
   }
   const limit = pLimit({ concurrency: 4, rejectOnClear: true });

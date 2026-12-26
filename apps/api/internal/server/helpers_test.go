@@ -310,7 +310,7 @@ func normalizeWith(ctx context.Context, input ProfileInput, trusted []string, fe
 	if len(output) > 0 {
 		trace = output[0]
 	}
-	return normalizeProfile(ctx, make(chan struct{}, 2), input, source, trusted, fetch, global, trace)
+	return normalizeProfile(ctx, make(chan struct{}, 2), input, source, trusted, fetch, global, trace, nil)
 }
 
 func daeOperation(ctx context.Context, ep endpoint, input CoreRequest) ([]byte, int, error) {

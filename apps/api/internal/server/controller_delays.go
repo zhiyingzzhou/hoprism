@@ -291,50 +291,49 @@ func (s *Server) handleCloseBatch(w http.ResponseWriter, r *http.Request, ep cor
 		seen[cid] = struct{}{}
 		ids = append(ids, cid)
 	}
-	if len(ids) == 0 {
-		problem.WriteJSON(w, http.StatusOK, map[string]int{"closed": 0})
-		return
-	}
 	ctx := r.Context()
 	sem := make(chan struct{}, min(batchCloseWorkers, len(ids)))
 	var wg sync.WaitGroup
 	var mu sync.Mutex
-	closedCount := 0
+	var closed, missing, firstStatus int
 	var firstErr error
-	var firstStatus int
 	for _, cid := range ids {
+		sem <- struct{}{}
 		if ctx.Err() != nil {
 			break
 		}
-		sem <- struct{}{}
-		wg.Add(1)
-		go func(id string) {
-			defer wg.Done()
+		wg.Go(func() {
 			defer func() { <-sem }()
-			_, status, err := coreclient.Call(ctx, ep, http.MethodDelete, "/connections/"+url.PathEscape(id), nil, nil)
-			if err == nil || status == http.StatusNotFound {
-				if err == nil {
-					mu.Lock()
-					closedCount++
-					mu.Unlock()
-				}
-				return
-			}
+			_, status, err := coreclient.Call(ctx, ep, http.MethodDelete, "/connections/"+url.PathEscape(cid), nil, nil)
 			mu.Lock()
-			if firstErr == nil {
-				firstErr = err
-				firstStatus = status
+			defer mu.Unlock()
+			switch {
+			case status == http.StatusNotFound:
+				missing++
+			case err == nil:
+				closed++
+			case firstErr == nil:
+				firstErr, firstStatus = err, status
 			}
-			mu.Unlock()
-		}(cid)
+		})
 	}
 	wg.Wait()
-	s.auditRequest(r, "core.closeBatch", ep.Id, ep.Kind, "ok", "{}")
-	if closedCount == 0 && firstErr != nil {
+	failed := len(ids) - closed - missing
+	counts := map[string]int{"closed": closed, "missing": missing, "failed": failed}
+	result := "ok"
+	if failed > 0 {
+		result = "error"
+	}
+	detail, _ := json.Marshal(counts)
+	s.auditRequest(r, "core.closeBatch", ep.Id, ep.Kind, result, string(detail))
+	if ctx.Err() != nil {
+		return
+	}
+	if failed == len(ids) && firstErr != nil {
 		problem.WriteControllerError(w, r, firstStatus, firstErr)
 		return
 	}
-	problem.WriteJSON(w, http.StatusOK, map[string]int{"closed": closedCount})
+	problem.WriteJSON(w, http.StatusOK, counts)
 }
 
 func (s *Server) BatchDelays(w http.ResponseWriter, r *http.Request, id string, params contract.BatchDelaysParams) {

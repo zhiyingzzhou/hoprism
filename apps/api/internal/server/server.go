@@ -30,7 +30,6 @@ import (
 	"hoprism/internal/geoip"
 	"hoprism/internal/observability"
 	"hoprism/internal/platform/fsutil"
-	"hoprism/internal/platform/jsbox"
 	"hoprism/internal/platform/logging"
 	"hoprism/internal/platform/problem"
 	"hoprism/internal/security"
@@ -67,7 +66,6 @@ type Server struct {
 	db, readDB          *sql.DB
 	dbWriteSeq          *atomic.Uint64
 	wsCache             *workspaceCache
-	jsPool              *jsbox.Pool
 	probeURLCache       *probeValidationCache
 	coreProxyCache      *coreProxyTTLCache
 	rulesSummaryCache   *rulesSummaryFlight
@@ -175,7 +173,6 @@ func New(cfg config.Config) (*Server, error) {
 		readDB:              readDB,
 		dbWriteSeq:          dbWriteSeq,
 		wsCache:             newWorkspaceCache(),
-		jsPool:              jsbox.NewPool(min(scriptSlotCount, 2)),
 		probeURLCache:       newProbeValidationCache(),
 		coreProxyCache:      newCoreProxyTTLCache(),
 		rulesSummaryCache:   newRulesSummaryFlight(),
@@ -274,9 +271,6 @@ func (s *Server) Close() error {
 	}
 	if s.geo != nil {
 		s.geo.Close()
-	}
-	if s.jsPool != nil {
-		s.jsPool.Close()
 	}
 	var errs []error
 	if s.readDB != nil {

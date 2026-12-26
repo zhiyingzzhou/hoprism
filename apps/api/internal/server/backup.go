@@ -341,7 +341,7 @@ func (s *Server) stageArchive(ctx context.Context, archive contract.Archive, enh
 		}
 	}
 	for id, input := range archive.Profiles {
-		entry, _, err := stage.prepareProfile(ctx, id, input, false, via, s)
+		entry, _, err := stage.prepareProfile(ctx, id, input, false, via, s, nil)
 		if err != nil {
 			return err
 		}

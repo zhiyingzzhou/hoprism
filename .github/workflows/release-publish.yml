@@ -50,6 +50,7 @@ jobs:
           set -euo pipefail
           VERSION="$(node tools/release.mjs validate-version "${GITHUB_REF_NAME}")"
           node tools/release.mjs validate-package-versions "$VERSION"
+          node tools/release.mjs validate-notes "$VERSION"
           echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
           if [[ "$VERSION" == *"-rc."* ]]; then
             echo "is-stable=false" >> "$GITHUB_OUTPUT"
@@ -59,8 +60,17 @@ jobs:
           echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
           echo "build-time=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
 
+      - name: Validate release signing keys
+        if: ${{ github.repository == 'zhiyingzzhou/hoprism' && github.event_name == 'push' }}
+        env:
+          HOPRISM_RELEASE_PRIVATE_KEY: ${{ secrets.HOPRISM_RELEASE_PRIVATE_KEY }}
+          HOPRISM_RELEASE_PUBLIC_KEY: ${{ vars.HOPRISM_RELEASE_PUBLIC_KEY }}
+        run: node tools/sign-release.mjs --check
+
       - name: Validate stable tag source
         if: ${{ github.repository == 'zhiyingzzhou/hoprism' && steps.version.outputs.is-stable == 'true' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           TAG_SHA="$(git rev-parse "${GITHUB_REF_NAME}^{commit}")"
@@ -71,6 +81,8 @@ jobs:
             echo "tag=${TAG_SHA} origin/main=${MAIN_SHA}" >&2
             exit 1
           fi
+          candidate=$(git tag --list "${GITHUB_REF_NAME}-rc.*" --sort=-version:refname | sed -n '1p')
+          bash tools/verify-rc.sh "$candidate"
 
       - name: Validate release acceptance on exact commit
         if: ${{ github.repository == 'zhiyingzzhou/hoprism' }}
@@ -127,12 +139,6 @@ jobs:
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
-
-      - name: Validate release signing keys
-        env:
-          HOPRISM_RELEASE_PRIVATE_KEY: ${{ secrets.HOPRISM_RELEASE_PRIVATE_KEY }}
-          HOPRISM_RELEASE_PUBLIC_KEY: ${{ vars.HOPRISM_RELEASE_PUBLIC_KEY }}
-        run: node tools/sign-release.mjs --check
 
       - name: Validate deployment config
         run: |
@@ -293,9 +299,6 @@ jobs:
             awk -v name="$asset" '$2 == name { print }' checksums.txt | sha256sum -c -
           done
 
-      - name: Validate release version
-        run: node tools/release.mjs validate-version "$VERSION"
-
       - name: Resolve Docker tags
         id: tags
         # Tag rules live in tools/release.mjs so RC and historical tags never regress floating tags.
@@ -328,6 +331,7 @@ jobs:
           password: ${{ secrets.DOCKERHUB_TOKEN }}
 
       - name: Build and push
+        id: image
         uses: docker/build-push-action@53b7df96c91f9c12dcc8a07bcb9ccacbed38856a # v7.3.0
         with:
           context: .
@@ -344,6 +348,18 @@ jobs:
           tags: ${{ steps.tags.outputs.tags }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+      - name: Verify version tags and both Linux platforms
+        env:
+          DIGEST: ${{ steps.image.outputs.digest }}
+        run: |
+          set -euo pipefail
+          for repo in zhiyingzzhou/hoprism ghcr.io/zhiyingzzhou/hoprism; do
+            docker buildx imagetools inspect "$repo:$VERSION" --format '{{json .Manifest}}' |
+              jq -e --arg digest "$DIGEST" '
+                .digest == $digest and
+                ([.manifests[].platform | select(.os == "linux") | .architecture] | contains(["amd64","arm64"]))'
+          done
 
   fork-notice:
     needs: metadata

@@ -16,6 +16,7 @@ export function validCoreResponse(kind: Backend["kind"], op: CoreOp, result: unk
       "rules",
       "config",
       "connections",
+      "closeBatch",
       "version",
       "dns",
       "delay",
@@ -31,6 +32,10 @@ export function validCoreResponse(kind: Backend["kind"], op: CoreOp, result: unk
       return objectValue(result.providers) && Object.values(result.providers).every(objectValue);
     case "rules":
       return Array.isArray(result.rules) && result.rules.every(objectValue);
+    case "closeBatch":
+      return [result.closed, result.missing, result.failed].every(
+        (count) => typeof count === "number" && Number.isSafeInteger(count) && count >= 0,
+      );
     case "connections":
       return (
         result.connections === null ||

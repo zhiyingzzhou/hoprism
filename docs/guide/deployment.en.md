@@ -65,8 +65,17 @@ To enable one-click update & restart in the UI, add `HOPRISM_SELF_UPDATE_ENABLED
 
 ### Upgrading
 
-- **Floating `:latest` Compose file** (downloaded directly from `main/deploy/`): `docker compose pull && docker compose up -d`.
-- **Pinned Release ZIP**: update `HOPRISM_IMAGE` in `.env` to the new tag (e.g. `zhiyingzzhou/hoprism:0.2.0`), then run `docker compose pull && docker compose up -d`.
+Back up the panel first. Retain the data and backup volumes, `session.key` and any external master key. Stop the panel before copying its SQLite data directory. A binary rollback cannot undo a database migration.
+
+For a panel-only upgrade with the official Compose files, set `HOPRISM_IMAGE` in the existing project’s `.env` to the full target image tag. Keep the `-rc.N` suffix for a candidate. From that same directory, run the following commands to leave the core running.
+
+```sh
+docker compose pull api
+docker compose up -d --no-deps api
+```
+
+Version checks honor `HTTPS_PROXY` and `NO_PROXY`. Without an explicit HTTPS proxy, Hoprism can use the primary Mihomo or Mihomo Smart controller’s proxy when its URL matches `HOPRISM_SUGGESTED_URL`. Some network failures trigger a direct retry. Package downloads still require access to the release assets.
+
 - **In-app**: **Settings → Version & Updates** (works for both Docker via `hoprism-init` and supervised standalone binaries).
 
 ## 2. Connect a Proxy Core
@@ -79,9 +88,13 @@ To enable one-click update & restart in the UI, add `HOPRISM_SELF_UPDATE_ENABLED
 | Linux host (`127.0.0.1:9090`) | `http://127.0.0.1:9090` | Use `--network host` and `-e HOPRISM_LISTEN=127.0.0.1:9280` |
 | macOS / Windows host or LAN | `http://host.docker.internal:9090` | Bind the core controller to a non-loopback address with a strong secret |
 
-After connecting an existing Mihomo instance, open **Profiles** to see the proxy providers loaded by the controller. No import or config mount is needed. **Selected source** identifies the provider of the node selected in the home dashboard’s proxy group. **Reload file** reads a local file on the core. **Update subscription** fetches an HTTP provider from its remote source. When the controller provides no quota data, Hoprism can show traffic and expiry labels from node names. These labels may be outdated and are never used to calculate a percentage.
+After connecting an existing Mihomo instance, open **Profiles** to see the proxy providers loaded by the controller. No import or config mount is needed. **Selected source** identifies the provider of the node selected in the home dashboard’s proxy group. **Reload file** reads a local file on the core. **Update subscription** fetches an HTTP provider from its remote source. Traffic and expiry each use controller data when available and fall back to labels from node names independently. These labels may be outdated and are never used to calculate a percentage.
 
 Hoprism stores imported and locally created profiles separately. Global overrides and scripts take effect when you publish a profile. After publication, **Profiles** shows the active profile. You can still inspect its providers under **Proxies → Proxy Providers**.
+
+Select **Proxy** when importing a URL to use the current controller’s proxy for the import and future updates. The panel must be able to reach its HTTP or mixed proxy port. The controller API port is for management only. A zero port is disabled. Check the suggested PAC address from the client device.
+
+**Current configuration** shows the original YAML when available and runtime parameters otherwise. Register a trusted startup configuration when prompted for a baseline. Registration during a preview resumes that preview without activation. Clients of `GET /api/backends/{backend}/runtime-profile` should accept both a YAML string and an object containing `runtime`.
 
 ### Bundled Hoprism + Mihomo (`deploy/docker-compose.mihomo.yml`)
 
@@ -156,6 +169,10 @@ server {
 
 ## 4. Environment Variables
 
+### Memory planning
+
+The default `GOMEMLIMIT=48MiB` is a Go runtime soft limit. `GOGC` defaults to 100. Leave room in the container for scripts, large subscriptions and snapshots. Depending on CPU concurrency, the panel allows two to four isolated QuickJS executions at once, with a 24 MiB heap limit each. SQLite requests a 2,000 KiB page cache for the writer and 1,000 KiB per reader. Set `HOPRISM_BACKGROUND_LOGS=false` to disable continuous background log collection on small hosts.
+
 ### Docker Compose `.env`
 
 | Variable | Default | Description |
@@ -175,7 +192,6 @@ server {
 
 ### Runtime & Security
 
-- Default Go tuning in the container and binary: `GOMEMLIMIT=48MiB`, `GOGC=100`.
 - `HOPRISM_LISTEN` (`0.0.0.0:9280`), `HOPRISM_DATA` (`.data`), `HOPRISM_BACKUPS` (`.data/backups`), `HOPRISM_WEB_DIR`, `HOPRISM_SUGGESTED_URL`, `HOPRISM_PUBLIC_ORIGIN`, `HOPRISM_AUTH_TRUSTED_PROXY_CIDRS`.
 - `HOPRISM_MASTER_KEY` / `HOPRISM_MASTER_KEY_FILE` (AES-256-GCM encryption at rest; run `hoprism encrypt-credentials` when migrating an existing database).
 - `HOPRISM_SESSION_SECRET`, `HOPRISM_BACKGROUND_LOGS` (`true`), `HOPRISM_METRICS_ENABLED`, `HOPRISM_METRICS_LISTEN`, `HOPRISM_METRICS_TOKEN`.

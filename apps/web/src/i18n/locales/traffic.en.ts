@@ -25,6 +25,7 @@ export const trafficEn: Record<keyof typeof trafficZh, string> = {
   "conn.field.destinationType": "Address Type",
   "conn.field.remote": "Remote Target",
   "conn.field.user": "Inbound User",
+  "conn.closeBatchFailed": "Closed {closed}, already gone {missing}, failed {failed}",
   "conn.closePartialFailed":
     "Sent {sent} [request|requests]; {failed} failed. Check latest connections",
   "conn.dragField": "Drag {label}",

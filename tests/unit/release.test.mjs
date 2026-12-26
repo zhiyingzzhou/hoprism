@@ -526,6 +526,11 @@ test("GitHub workflows gate releases on the exact commit and full acceptance", (
   assert.match(maintainer, /tools\/release\.mjs verify-ci .*--commit "\$HEAD_SHA"/);
   assert.match(maintainer, /RC_SHA="\$\(git rev-parse "\$\{RC_TAG\}\^\{commit\}"\)"/);
   assert.match(maintainer, /node tools\/release\.mjs promote-body/);
+  assert.match(maintainer, /bash tools\/verify-rc\.sh/);
+  assert.match(commands(publish.metadata), /validate-notes/);
+  assert.match(commands(publish.metadata), /sign-release\.mjs --check/);
+  assert.match(commands(publish.metadata), /bash tools\/verify-rc\.sh/);
+  assert.match(commands(publish.docker), /imagetools inspect/);
 });
 
 test("verifyCiAcceptance binds to ci.yml latest run and handles missing, running, failed, and rerun-passed states", async () => {
@@ -685,6 +690,26 @@ test("release notes only advertise immutable version tags", () => {
     ["zhiyingzzhou/hoprism:0.1.0", "ghcr.io/zhiyingzzhou/hoprism:0.1.0"],
   );
   assert.equal(compareLink("v0.1.0", "0.1.0"), "");
+});
+
+test("v0.1.1 candidate and stable notes use the exact ZIP, language link and image tags", () => {
+  for (const version of ["0.1.1-rc.1", "0.1.1"]) {
+    const body = releaseBody(version, "v0.1.0");
+    assert.ok(body.includes(`/blob/v${version}/docs/release-notes/v0.1.1-zh.md`));
+    assert.ok(body.includes(`/releases/download/v${version}/hoprism-docker-v${version}.zip`));
+    assert.deepEqual(body.match(/hoprism-docker-v[\w.-]+\.zip/g), [
+      `hoprism-docker-v${version}.zip`,
+    ]);
+    assert.deepEqual(body.match(/(?:ghcr\.io\/)?zhiyingzzhou\/hoprism:[\w.-]+/g), [
+      `zhiyingzzhou/hoprism:${version}`,
+      `ghcr.io/zhiyingzzhou/hoprism:${version}`,
+    ]);
+    assert.equal(body.includes("Pre-release"), version.includes("-rc."));
+  }
+  for (const lang of ["zh", "en"]) {
+    const notes = readFileSync(join(repoRoot, `docs/release-notes/v0.1.1-${lang}.md`), "utf8");
+    assert.doesNotMatch(notes, /hoprism:0\.1\.1|hoprism-docker-v0\.1\.1\.zip/);
+  }
 });
 
 test("security scan acceptance requires every scan for the tagged commit", async () => {

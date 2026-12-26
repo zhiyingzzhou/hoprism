@@ -62,7 +62,7 @@ func (s *Server) refreshVia(ctx context.Context, id, via string, scheduledAt *ti
 	// Download and render outside the locks. Both refresh paths must still own
 	// the same source and profile when the result or retry schedule is saved.
 	ctx = withRequestEndpoint(withRequestGeneration(ctx, generation), ep)
-	entry, _, prepareErr := s.prepareProfile(ctx, id, input, true, via, s)
+	entry, _, prepareErr := s.prepareProfile(ctx, id, input, true, via, s, nil)
 	err = s.withDBCommitLock(generation, owner, &ep.SourceVersion, true, func() error {
 		var currentInput, currentSummary []byte
 		if err := readProfile(&currentInput, &currentSummary); err != nil {

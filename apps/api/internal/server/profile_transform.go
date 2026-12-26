@@ -2,9 +2,11 @@ package server
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"maps"
 	"net/http"
+	"reflect"
 	"slices"
 	"sort"
 	"strings"
@@ -16,7 +18,6 @@ import (
 	"golang.org/x/sync/errgroup"
 
 	"hoprism/internal/contract"
-	"hoprism/internal/platform/jsbox"
 	"hoprism/internal/platform/logging"
 	"hoprism/internal/platform/netutil"
 	"hoprism/internal/platform/problem"
@@ -282,11 +283,7 @@ func applyProfileSequences(config object, sequences map[string]contract.Sequence
 	return nil
 }
 
-func normalizeProfile(ctx context.Context, scriptSlots chan struct{}, input contract.ProfileInput, src object, trusted []string, fetch subscription.FetchOptions, global contract.Enhancements, trace *[]contract.ScriptEntry) (object, error) {
-	return normalizeProfilePooled(ctx, nil, scriptSlots, input, src, trusted, fetch, global, trace)
-}
-
-func normalizeProfilePooled(ctx context.Context, pool *jsbox.Pool, scriptSlots chan struct{}, input contract.ProfileInput, src object, trusted []string, fetch subscription.FetchOptions, global contract.Enhancements, trace *[]contract.ScriptEntry) (object, error) {
+func normalizeProfile(ctx context.Context, scriptSlots chan struct{}, input contract.ProfileInput, src object, trusted []string, fetch subscription.FetchOptions, global contract.Enhancements, trace *[]contract.ScriptEntry, snapshot []byte) (object, error) {
 	flat := input.Url != "" && netutil.ValidHTTPURL(input.Url) && len(src) == 1 && len(array(src["proxies"])) > 0
 	var flatNodes string
 	if flat {
@@ -295,7 +292,7 @@ func normalizeProfilePooled(ctx context.Context, pool *jsbox.Pool, scriptSlots c
 	if err := applyProfileSequences(src, ptr(input.Sequences)); err != nil {
 		return nil, err
 	}
-	src, err := enhanceProfilePooled(ctx, pool, scriptSlots, src, input.Name, trace, global, contract.Enhancements{Merge: input.Override, Script: ptr(input.Script)})
+	src, err := enhanceProfile(ctx, scriptSlots, src, input.Name, trace, global, contract.Enhancements{Merge: input.Override, Script: ptr(input.Script)})
 	if err != nil {
 		return nil, err
 	}
@@ -335,12 +332,35 @@ func normalizeProfilePooled(ctx context.Context, pool *jsbox.Pool, scriptSlots c
 		provider object
 	}
 	var httpJobs []httpProviderJob
+	var saved object
 	for _, name := range providerNames {
 		provider := obj(providers[name])
 		switch text(provider["type"]) {
 		case "inline":
 		case "http":
-			httpJobs = append(httpJobs, httpProviderJob{name: name, provider: provider})
+			if snapshot == nil {
+				httpJobs = append(httpJobs, httpProviderJob{name: name, provider: provider})
+				continue
+			}
+			// Metadata edits must never download providers or use nodes from a different source.
+			if saved == nil {
+				if err := json.Unmarshal(snapshot, &saved); err != nil {
+					return nil, err
+				}
+				cfg[providerIndexField] = object{}
+			}
+			link, _, err := providerRequest(input.Url, provider)
+			if err != nil {
+				return nil, err
+			}
+			prev := obj(obj(saved["proxy-providers"])[name])
+			nodes := obj(saved[providerIndexField])[name]
+			if nodes == nil || prev["url"] != link || !reflect.DeepEqual(prev["header"], provider["header"]) {
+				return nil, problem.NewLocalizedError("PROVIDER_CHANGED", "", "代理集合来源已变更，请更新订阅后重试。", "The provider source changed. Refresh the subscription and retry.")
+			}
+			obj(cfg[providerIndexField])[name] = nodes
+			provider["url"] = link
+			delete(provider, "path")
 		default:
 			return nil, problem.NewLocalizedError("UNSUPPORTED_FILE_PROVIDER", "", "订阅中的文件型节点提供者不读取服务器文件；请改为 HTTP 或 inline", "File-based proxy-providers are disallowed; use HTTP or inline.")
 		}

@@ -166,6 +166,31 @@ test("a confirmed retired source blocks repeated choices during an inventory out
   });
 });
 
+test("filtered close reports partial and upstream failures without replaying deletes", async ({
+  page,
+  lab,
+}) => {
+  await openPage(page, lab, "/connections");
+  await expect(page.getByTestId("connection-count")).toHaveAttribute("data-count", "10000");
+  await page.getByTestId("connection-filter").fill("host-0987");
+  await expect(page.getByText("10 条匹配")).toBeVisible();
+  const calls = [];
+  await page.route(core, async (route) => {
+    const { op } = route.request().postDataJSON();
+    if (op !== "closeBatch" && op !== "close") return route.continue();
+    calls.push(op);
+    return calls.length === 1
+      ? route.fulfill({ json: { closed: 7, missing: 1, failed: 2 } })
+      : route.fulfill({ status: 500, json: { detail: "控制器断开失败" } });
+  });
+  for (const message of ["已断开 7 条，1 条已不存在，2 条失败", "控制器断开失败"]) {
+    await page.getByRole("button", { name: "断开匹配项" }).click();
+    await answer(page, true);
+    await expect(page.getByText(message)).toBeVisible();
+  }
+  expect(calls).toEqual(["closeBatch", "closeBatch"]);
+});
+
 test("a confirmed filtered close stops dispatching queued IDs after controller replacement", async ({
   page,
   request,
@@ -198,7 +223,7 @@ test("a confirmed filtered close stops dispatching queued IDs after controller r
     // Simulate a legacy controller to exercise the bounded per-ID queue.
     if (operation.op === "closeBatch") {
       expect(operation.body.ids).toHaveLength(10);
-      return route.fulfill({ status: 404 });
+      return route.fulfill({ status: 400, json: { code: "CORE_UNSUPPORTED_OP" } });
     }
     if (operation.op !== "close") return route.continue();
     sent.push(operation.name);

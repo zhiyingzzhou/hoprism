@@ -453,6 +453,9 @@ function markdownNotes(rawVersion, previous, options = {}) {
       "",
     );
   }
+  if (version !== stableVersion) {
+    lines.push(`> **Pre-release v${version}**`, "");
+  }
   lines.push(notes, "");
 
   if (includeFullChangelog) {
@@ -670,6 +673,12 @@ export function releaseBody(rawVersion, previous) {
     "",
     "## Docker Images",
     "",
+    ...(notes.includes(`hoprism-docker-v${version}.zip`)
+      ? []
+      : [
+          `[Download Docker Compose files](${githubBaseUrl}/releases/download/v${version}/hoprism-docker-v${version}.zip)`,
+          "",
+        ]),
     "- Docker Hub",
     `  - \`${dockerHubImage}:${version}\``,
     "- GitHub Container Registry",
