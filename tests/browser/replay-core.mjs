@@ -267,6 +267,7 @@ export async function openReplay(secret, { modeList } = {}) {
     url: `http://127.0.0.1:${server.address().port}`,
     stats,
     requests,
+    provider,
     proxies,
     probes,
     failures,

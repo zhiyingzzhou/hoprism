@@ -381,10 +381,11 @@ test("dae capability and resource loading use the runtime grid without claiming 
 }, info) => {
   const capabilities = Promise.withResolvers(),
     runtime = Promise.withResolvers();
-  await page.route("**/api/backends", async (route) => {
-    const source = await route.fetch();
-    const backends = (await source.json()).map((backend) => ({ ...backend, kind: "dae" }));
-    await route.fulfill({ response: source, json: backends });
+  await page.route(/\/api\/(bootstrap|backends)$/, async (route) => {
+    const response = await route.fetch();
+    const data = await response.json();
+    const backends = (data.backends ?? data).map((backend) => ({ ...backend, kind: "dae" }));
+    await route.fulfill({ response, json: Array.isArray(data) ? backends : { ...data, backends } });
   });
   await page.route("**/api/backends/primary/core", async (route) => {
     const { op } = route.request().postDataJSON();

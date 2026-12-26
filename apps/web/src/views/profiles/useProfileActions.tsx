@@ -9,8 +9,10 @@ import type { Profile } from "@/lib/queries/profiles";
 import { dismissNotice } from "@/lib/toast-store";
 import { useViewSignal } from "@/lib/useRequestController";
 import type { ProfileDialogRequest } from "../ProfileDialog";
-import { newProfile } from "./profiles-state";
+import { type ImportDraft, newProfile } from "./profiles-state";
 import { useProfileDialogs } from "./useProfileDialogs";
+
+const emptyImport: ImportDraft = { url: "", viaProxy: false };
 
 export function useProfileActions({
   backend,
@@ -36,7 +38,7 @@ export function useProfileActions({
   canOperate?: boolean;
 }) {
   const { t } = useI18n();
-  const [url, setUrl] = useState("");
+  const [draft, setDraft] = useState(emptyImport);
   const viewSignal = useViewSignal(backend.sourceVersion);
   const [busy, setBusy] = useState(false);
   const [importing, setImporting] = useState(false);
@@ -84,28 +86,31 @@ export function useProfileActions({
     const signal = viewSignal();
     let parsed: URL;
     try {
-      parsed = new URL(url.trim());
+      parsed = new URL(draft.url.trim());
       if (!/^https?:$/.test(parsed.protocol)) throw Error();
     } catch {
       throw Error(t("profileView.invalidUrl"));
     }
+    const body = { ...newProfile(), url: parsed.toString() };
+    if (draft.viaProxy) body.option = { ...body.option, self_proxy: true };
     const submit = (via: "configured" | "core") =>
       value(
         api.POST("/backends/{backend}/profiles", {
           signal,
           params: { ...sourceRequest(backend).params, query: { via } },
-          body: { ...newProfile(), url: parsed.toString() },
+          body,
         }),
       );
     setImporting(true);
     try {
       let item: Profile;
-      let message = t("profileView.importSuccess");
+      let viaProxy = draft.viaProxy;
       try {
-        item = await submit("configured");
+        item = await submit(viaProxy ? "core" : "configured");
       } catch (initial) {
         signal.throwIfAborted();
         if (
+          viaProxy ||
           !(initial instanceof ApiError) ||
           !["connect", "timeout"].includes(initial.source?.reason ?? "")
         )
@@ -120,10 +125,13 @@ export function useProfileActions({
             next instanceof ApiError ? next.source : undefined,
           );
         }
-        message = t("profileView.importViaCoreSuccess");
+        viaProxy = true;
       }
-      setUrl("");
-      await saved(item, message);
+      setDraft(emptyImport);
+      await saved(
+        item,
+        t(viaProxy ? "profileView.importViaCoreSuccess" : "profileView.importSuccess"),
+      );
     } finally {
       setImporting(false);
     }
@@ -287,7 +295,7 @@ export function useProfileActions({
   });
 
   return {
-    url,
+    draft,
     busy,
     importing,
     refreshing,
@@ -306,8 +314,8 @@ export function useProfileActions({
     run,
     saved,
     importUrl: () => void run(quickImport, quickImport),
-    setDraftUrl: (draft: string) => {
-      setUrl(draft);
+    changeImport: (patch: Partial<ImportDraft>) => {
+      setDraft((previous) => ({ ...previous, ...patch }));
       setError(null);
       setRetryHandler(null);
     },

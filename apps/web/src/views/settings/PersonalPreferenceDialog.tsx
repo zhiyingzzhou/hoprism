@@ -1,4 +1,4 @@
-import { ModalDialog } from "@/components/ui/Dialog";
+import { FormDialogContent } from "@/components/ui/Dialog";
 import { useI18n } from "@/i18n";
 import type { Models } from "@/lib/api";
 import { useAction } from "@/lib/queries/context";
@@ -7,7 +7,7 @@ import { useDeviceCssDraft } from "./DeviceCssField";
 import { HotkeyPreferenceFields, ThemePreferenceFields } from "./PersonalPreferenceFields";
 import { usePreferenceDraft } from "./usePreferenceDraft";
 
-export function PersonalPreferenceDialog({
+export default function PersonalPreferenceDialog({
   kind,
   settings,
   close,
@@ -43,8 +43,7 @@ export function PersonalPreferenceDialog({
       { onSuccess: close },
     );
   return (
-    <ModalDialog
-      open
+    <FormDialogContent
       title={title}
       okBtn={t("common.save")}
       cancelBtn={t("common.cancel")}
@@ -52,7 +51,6 @@ export function PersonalPreferenceDialog({
       okDisabled={!preferences.dirty && !css.changes}
       loading={action.isPending}
       onCancel={closeWhenIdle}
-      onClose={closeWhenIdle}
     >
       <fieldset disabled={action.isPending} className="stack min-w-0">
         {kind === "theme" ? (
@@ -61,6 +59,6 @@ export function PersonalPreferenceDialog({
           <HotkeyPreferenceFields {...preferences} dialog />
         )}
       </fieldset>
-    </ModalDialog>
+    </FormDialogContent>
   );
 }

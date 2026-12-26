@@ -175,7 +175,11 @@ secret: subscription-injection
 	if result := request("GET", "export/config.yaml", nil, "", 409); !strings.Contains(result.Body.String(), "导入启动配置") {
 		test.Fatal("missing original did not explain how to register it")
 	}
-	request("GET", "runtime-profile", nil, "", 409)
+	parameters := request("GET", "runtime-profile", nil, "", 200)
+	var result struct{ Runtime object }
+	if json.Unmarshal(parameters.Body.Bytes(), &result) != nil || result.Runtime["mode"] != "rule" || result.Runtime["mixed-port"] != float64(0) || parameters.Header().Get("Cache-Control") != "no-store" || fixture.writes != 0 {
+		test.Fatalf("unregistered runtime settings: %s", parameters.Body)
+	}
 	patch("global", "debug")
 	startup := strings.Replace(baseline, "mode: rule", "mode: Rule\nlog-level: INFO", 1)
 	current := state()

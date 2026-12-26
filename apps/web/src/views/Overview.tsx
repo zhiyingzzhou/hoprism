@@ -8,12 +8,9 @@ import { Panel } from "@/components/panel/Panel";
 import { ClashModeCard } from "@/components/proxies/ClashModeCard";
 import { IconBtn } from "@/components/ui/Button";
 import { useI18n } from "@/i18n";
-import { readDeviceSetting, useDeviceSetting } from "@/lib/device-settings";
 import { usePermissions } from "@/lib/permissions";
-import { type ProxyModeConfig, standardProxyMode } from "@/lib/proxy-mode";
 import { useAction, useApp } from "@/lib/queries/context";
 import {
-  type ProxyNode,
   patchRuntimeConfig,
   supportsRuntimeConfig,
   supportsRuntimeSettings,
@@ -27,40 +24,20 @@ import { HomeModeShape } from "./HomeSkeletons";
 import { HomeCardsDialog } from "./overview/HomeCardsDialog";
 import { HomeExtraCards } from "./overview/HomeExtraCards";
 import { HomeTrafficCard } from "./overview/HomeTrafficCard";
-import { delayTarget, directNodeName } from "./proxies/members";
+import { useRuntimeSources } from "./proxies/useRuntimeSources";
 import TunControl from "./TunControl";
 import "./home-cards.css";
 
 const optInCards = new Set(["history", "fleet"]);
 
-type ProxyConfig = ProxyModeConfig;
-
-function resolveLeafNode(
-  start: string | undefined,
-  nodes: Record<string, ProxyNode> | undefined,
-): string | undefined {
-  if (!start || !nodes) return start;
-  const visited = new Set<string>();
-  let current: string | undefined = start;
-  while (current && !visited.has(current)) {
-    visited.add(current);
-    const node: ProxyNode | undefined = nodes[current];
-    if (!node?.all || !node.now) return current;
-    current = node.now;
-  }
-  return current;
-}
-
 export default function Overview() {
   const { t } = useI18n();
-  const { backend, notice } = useApp();
+  const { backend } = useApp();
   const { canOperate } = usePermissions();
   const canOp = canOperate(backend.id);
   const nav = useNavigate();
   const prefs = useSettings();
   const action = useAction();
-  const config = useCore<ProxyConfig>("config");
-  const proxies = useCore<{ proxies: Record<string, ProxyNode> }>("proxies");
   const version = useCore<{ version: string }>("version");
   const profiles = useProfiles();
   const active = useStateInfo();
@@ -79,37 +56,19 @@ export default function Overview() {
   const [homeOpen, setHomeOpen] = useState(false);
   const [flags, setFlags] = useState<Record<string, boolean>>({});
 
-  const groupKey = `hoprism.home.group.${backend.id}`;
-  const [preferred, setPreferred] = useDeviceSetting(
-    groupKey,
-    () => ({
-      name: (readDeviceSetting(groupKey) as { name?: string } | null)?.name ?? "",
-    }),
-    notice,
-  );
-
-  const mode = standardProxyMode(config.data) ?? "rule";
   const current = profiles.data?.find(
     (item) => active.data?.syncStatus === "in-sync" && item.id === active.data.profile,
   );
-  const selected =
-    proxies.data?.proxies[
-      mode === "global"
-        ? "GLOBAL"
-        : preferred.name || active.data?.group || current?.groups[0] || ""
-    ] ||
-    Object.values(proxies.data?.proxies || {}).find((item) => item.name !== "GLOBAL" && item.all);
-
-  const websiteNode = delayTarget(
-    backend.kind,
-    mode === "direct" || !selected ? directNodeName(backend.kind) : selected.name,
-    proxies.data?.proxies ?? {},
-  );
-  const exitLeafNode = resolveLeafNode(websiteNode, proxies.data?.proxies);
   const visible = (key: string) => {
     const saved = (prefs.data?.homeCards as Record<string, boolean> | undefined)?.[key];
     return optInCards.has(key) ? saved === true : saved !== false;
   };
+  const runtime = useRuntimeSources({
+    group: active.data?.group || current?.groups[0],
+    overview: true,
+    discover: visible("proxy") || (!current && (visible("profile") || visible("traffic"))),
+  });
+  const { config, proxies, mode, selectedGroup, setPreferred, websiteNode, exitLeafNode } = runtime;
   const patch = (body: Record<string, unknown>) =>
     action.mutate({
       run: () => patchRuntimeConfig(backend, body),
@@ -138,6 +97,7 @@ export default function Overview() {
       <div className="home-grid">
         {visible("profile") && (
           <HomeProfileCard
+            runtime={runtime}
             current={current}
             hasProfiles={!!profiles.data?.length}
             syncStatus={active.data?.syncStatus}
@@ -147,8 +107,9 @@ export default function Overview() {
         )}
         {visible("proxy") && (
           <HomeProxyCard
-            nodes={proxies.data?.proxies ?? {}}
-            group={selected}
+            nodes={runtime.nodes}
+            providers={runtime.providers}
+            group={selectedGroup}
             chooseGroup={(name) => setPreferred({ name })}
             mode={mode}
             scope={JSON.stringify([backend.id, active.data?.profile ?? ""])}
@@ -185,6 +146,7 @@ export default function Overview() {
         )}
         {visible("traffic") && (
           <HomeTrafficCard
+            runtime={runtime}
             active={active}
             backend={backend}
             current={current}

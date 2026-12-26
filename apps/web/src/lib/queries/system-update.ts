@@ -8,7 +8,7 @@ export function useSystemUpdate(enabled = true) {
   return useQuery<Models["SystemUpdateInfo"]>({
     queryKey: SYSTEM_UPDATE_QUERY_KEY,
     enabled,
-    staleTime: 10 * 60_000,
+    staleTime: ({ state }) => (state.data?.checkSucceeded === false ? 30_000 : 10 * 60_000),
     refetchOnWindowFocus: false,
     queryFn: ({ signal }) => value(api.GET("/system/update", { signal })),
   });

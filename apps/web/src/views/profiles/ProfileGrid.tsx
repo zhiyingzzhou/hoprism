@@ -13,7 +13,6 @@ import {
   sortableKeyboardCoordinates,
 } from "@dnd-kit/sortable";
 import { Layers } from "lucide-react";
-import { Empty } from "@/components/panel/Empty";
 import { ProfileItem } from "@/components/profiles/ProfileItem";
 import type { ProfileAction } from "@/components/profiles/ProfileMenu";
 import { ProfileMore } from "@/components/profiles/ProfileMore";
@@ -21,9 +20,13 @@ import { ScrollArea } from "@/components/ui/ScrollArea";
 import { useI18n } from "@/i18n";
 import type { Profile } from "@/lib/queries/profiles";
 import { ProfileLibrarySkeleton } from "../ProfileSkeleton";
+import { useRuntimeSources } from "../proxies/useRuntimeSources";
+import { RuntimeCards } from "./RuntimeCards";
 
 export function ProfileGrid({
   docs,
+  group,
+  failed,
   loading,
   current,
   batch,
@@ -41,6 +44,8 @@ export function ProfileGrid({
   canOperate = true,
 }: {
   docs: Profile[];
+  group?: string;
+  failed: boolean;
   loading: boolean;
   current?: string;
   batch: boolean;
@@ -58,6 +63,9 @@ export function ProfileGrid({
   canOperate?: boolean;
 }) {
   const { t } = useI18n();
+  // In-sync providers are children of the published profile, not independent subscriptions.
+  const published = !!current && docs.some((item) => item.id === current);
+  const runtime = useRuntimeSources({ group, discover: !loading && !published });
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 8 } }),
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
@@ -69,6 +77,27 @@ export function ProfileGrid({
       viewportClassName="profile-library"
       contentClassName="profile-library-content"
     >
+      {!loading && !published && (
+        <RuntimeCards runtime={runtime}>
+          {!docs.length && !failed && (
+            <div className="profile-pairs">
+              <section className="panel-empty card-surface flex min-w-0 items-center gap-4 p-5 text-left">
+                <span className="grid size-11 shrink-0 place-items-center rounded-full bg-highlight-soft text-primary-text">
+                  <Layers size={20} aria-hidden />
+                </span>
+                <div className="min-w-0">
+                  <h2 data-slot="empty-title" className="text-panel-title font-semibold">
+                    {t("profileView.emptyTitle")}
+                  </h2>
+                  <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+                    {t(canOperate ? "profileView.emptyDesc" : "profileView.emptyDescReadonly")}
+                  </p>
+                </div>
+              </section>
+            </div>
+          )}
+        </RuntimeCards>
+      )}
       {loading ? (
         <ProfileLibrarySkeleton />
       ) : docs.length > 0 ? (
@@ -110,13 +139,7 @@ export function ProfileGrid({
             </div>
           </SortableContext>
         </DndContext>
-      ) : (
-        <Empty
-          icon={<Layers className="text-primary-text" aria-hidden />}
-          title={t("profileView.emptyTitle")}
-          description={t(canOperate ? "profileView.emptyDesc" : "profileView.emptyDescReadonly")}
-        />
-      )}
+      ) : null}
       <div className="profile-enhancements">
         <ProfileMore id="Merge" edit={() => globalEditor("merge")} />
         <ProfileMore

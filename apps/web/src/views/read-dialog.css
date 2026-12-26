@@ -56,31 +56,6 @@
   .editor-placeholder-lines > .skeleton-block {
     height: 12px;
   }
-  .document-placeholder-tools {
-    display: flex;
-    gap: 2px;
-    margin-right: auto;
-    align-items: center;
-  }
-  .document-placeholder-tools .skeleton-block {
-    width: 16px;
-    height: 16px;
-    margin: 8px;
-  }
-  @media (pointer: coarse) {
-    .document-placeholder-tools .skeleton-block {
-      width: 28px;
-      height: 28px;
-    }
-  }
-  .document-placeholder-save.skeleton-block,
-  .document-placeholder-reset.skeleton-block {
-    height: 36px;
-    width: 64px;
-  }
-  .document-placeholder-reset.skeleton-block {
-    width: 136px;
-  }
   .profile-form {
     display: grid;
     gap: var(--form-gap);
@@ -112,22 +87,5 @@
   }
   .sequence-filter-placeholder.skeleton-block {
     height: 40px;
-  }
-  .qr-placeholder {
-    width: min(288px, calc(100vw - 100px));
-    padding: 16px;
-  }
-  .qr-placeholder > .skeleton-block {
-    width: 100%;
-    height: auto;
-    aspect-ratio: 1;
-  }
-  @media (max-width: 767.98px), (max-height: 580px) {
-    .document-placeholder-save.skeleton-block {
-      width: 52px;
-    }
-    .document-placeholder-reset.skeleton-block {
-      width: 120px;
-    }
   }
 }

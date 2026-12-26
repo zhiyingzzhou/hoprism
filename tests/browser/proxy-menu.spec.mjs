@@ -1,7 +1,7 @@
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { pick } from "./controls.mjs";
-import { evidence, expect, openPage, test } from "./fixture.mjs";
+import { evidence, expect, openPage, test, useBootstrapFallback } from "./fixture.mjs";
 
 const optionsButton = (page) => page.getByRole("button", { name: "显示选项", exact: true });
 const optionsPanel = (page) =>
@@ -198,6 +198,7 @@ test("settings wait, failure and retry stay read-only, then a cached draft survi
   page,
   lab,
 }, info) => {
+  await useBootstrapFallback(page);
   const settingsURL = `${lab.origin}/api/settings`;
   const snapshot = await (await page.request.get(settingsURL)).json();
   let stage = "initial",

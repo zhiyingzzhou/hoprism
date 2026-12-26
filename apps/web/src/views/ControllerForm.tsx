@@ -375,7 +375,7 @@ export function ControllerForm({
   );
   return (
     <ValidatedForm
-      className={first ? "stack" : "flex min-h-0 flex-col"}
+      className={first ? "stack" : "flex min-h-0 flex-1 flex-col"}
       validateRef={validateFormRef}
       serverError={error}
       classifyServerError={(failure: ApiError) => classifyServerError(failure.code)}

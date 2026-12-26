@@ -162,25 +162,6 @@ func New(cfg config.Config) (*Server, error) {
 		logging.Logger().Warn("HOPRISM_PUBLIC_ORIGIN is configured without HOPRISM_AUTH_TRUSTED_PROXY_CIDRS; reverse-proxied login attempts will share one rate-limit bucket and audit IP")
 	}
 	restartCtrl := new(restartController)
-	updater := systemupdate.NewService(systemupdate.Options{
-		Enabled:           cfg.SelfUpdateEnabled,
-		DisableCheck:      !cfg.SelfUpdateCheckEnabled,
-		Supervised:        cfg.Supervised,
-		Repo:              cfg.SelfUpdateRepo,
-		FeedURL:           cfg.SelfUpdateFeedURL,
-		RuntimeDir:        cfg.SelfUpdateRuntimeDir,
-		BackupDir:         cfg.SelfUpdateBackupDir,
-		BinaryPath:        cfg.SelfUpdateBinary,
-		WebDir:            cfg.WebDir,
-		ImageVersion:      cfg.ImageVersion,
-		OnRestart:         restartCtrl.trigger,
-		SupportedDBSchema: store.CurrentSchemaVersion,
-		CurrentDBSchemaVersion: func() int {
-			version, _ := store.ReadSchemaVersion(readDB)
-			return version
-		},
-	})
-	_ = updater.InitializeState()
 	bgCtx, bgCancel := context.WithCancel(context.Background())
 	var rollup *rollupCollector
 	if cfg.MetricsRollupEnabled {
@@ -202,7 +183,6 @@ func New(cfg config.Config) (*Server, error) {
 		geo:                 geoip.NewEnricherWithOptions(coreclient.HTTPClient(), cfg.GeoIPDetectLocalIP),
 		geoUpdating:         new(atomic.Bool),
 		geoState:            newGeoRuntimeState(),
-		updater:             updater,
 		restartCtrl:         restartCtrl,
 		cipher:              cipher,
 		auth:                auth,
@@ -223,6 +203,26 @@ func New(cfg config.Config) (*Server, error) {
 		bgWG:                new(sync.WaitGroup),
 		startedAt:           time.Now().UTC(),
 	}
+	srv.updater = systemupdate.NewService(systemupdate.Options{
+		Enabled:           cfg.SelfUpdateEnabled,
+		DisableCheck:      !cfg.SelfUpdateCheckEnabled,
+		Supervised:        cfg.Supervised,
+		Repo:              cfg.SelfUpdateRepo,
+		FeedURL:           cfg.SelfUpdateFeedURL,
+		CheckProxy:        srv.updateCheckProxy,
+		RuntimeDir:        cfg.SelfUpdateRuntimeDir,
+		BackupDir:         cfg.SelfUpdateBackupDir,
+		BinaryPath:        cfg.SelfUpdateBinary,
+		WebDir:            cfg.WebDir,
+		ImageVersion:      cfg.ImageVersion,
+		OnRestart:         restartCtrl.trigger,
+		SupportedDBSchema: store.CurrentSchemaVersion,
+		CurrentDBSchemaVersion: func() int {
+			version, _ := store.ReadSchemaVersion(readDB)
+			return version
+		},
+	})
+	_ = srv.updater.InitializeState()
 	if rollup != nil {
 		srv.streams.OnTrafficFrame = func(backend, metricsEpoch, sourceVersion string, raw []byte) {
 			srv.rollup.recordTrafficWithIdentity(backend, metricsEpoch, sourceVersion, raw, time.Now().UTC())

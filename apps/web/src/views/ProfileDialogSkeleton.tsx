@@ -1,9 +1,10 @@
+import { RotateCcw } from "lucide-react";
 import { Fragment, type ReactNode } from "react";
 import { DisclosureSkeleton, LoadingSkeleton, SkeletonBlock } from "@/components/LoadingSkeleton";
 import { Issue } from "@/components/panel/Empty";
 import { Field } from "@/components/panel/Field";
 import { Tag } from "@/components/ui/Badge";
-import { Button } from "@/components/ui/Button";
+import { Button, buttonVariants } from "@/components/ui/Button";
 import {
   DialogDescription,
   DialogFooter,
@@ -171,7 +172,7 @@ export function DocumentFrame({
         {description && <p className="shrink-0 text-sm text-muted-foreground">{description}</p>}
         {children}
       </div>
-      <DialogFooter className="flex-row flex-wrap items-center justify-end gap-2 pt-1">
+      <DialogFooter className="items-center pt-1 max-sm:[&>:is(button,span)]:px-3">
         {actions}
       </DialogFooter>
     </>
@@ -201,14 +202,17 @@ export function DocumentPreview({
       description={error ? undefined : description}
       actions={
         <>
-          {!error && (
-            <div className="document-tools document-placeholder-tools" aria-hidden="true">
-              {(readOnly ? ["t1"] : ["t1", "t2", "t3"]).map((slot) => (
-                <SkeletonBlock key={slot} shape="rect" />
-              ))}
-            </div>
+          <div className="document-tools" aria-hidden="true">
+            {(readOnly ? ["expand"] : ["paste", "format", "expand"]).map((tool) => (
+              <span key={tool} className="card-action-size" />
+            ))}
+          </div>
+          {reset && (
+            <span className={buttonVariants({ variant: "outline", className: "invisible" })}>
+              <RotateCcw aria-hidden />
+              {t("editor.resetDefault")}
+            </span>
           )}
-          {!error && reset && <SkeletonBlock shape="rect" className="document-placeholder-reset" />}
           <Button type="button" variant="secondary" onClick={close}>
             {readOnly ? t("common.close") : t("common.cancel")}
           </Button>
@@ -217,8 +221,9 @@ export function DocumentPreview({
               {t("editor.reload")}
             </Button>
           ) : (
-            !error &&
-            !readOnly && <SkeletonBlock shape="rect" className="document-placeholder-save" />
+            !readOnly && (
+              <span className={buttonVariants({ className: "invisible" })}>{t("editor.save")}</span>
+            )
           )}
         </>
       }
@@ -351,39 +356,49 @@ export function SequencePreview({
   );
 }
 
-export function QrPreview({ title, close, error, retry }: Preview) {
+export function QrFrame({
+  title,
+  close,
+  error,
+  retry,
+  children,
+}: Preview & { children?: ReactNode }) {
   const { t } = useI18n();
   return (
     <>
       <DialogHeader>
         <DialogTitle>{title}</DialogTitle>
-        <DialogDescription className="sr-only">{t("profileView.qrTitle")}</DialogDescription>
+        <DialogDescription className="sr-only">{t("editor.scanQr")}</DialogDescription>
       </DialogHeader>
-      <div className="pb-2">
-        {error ? (
-          <Issue error={error} />
-        ) : (
-          <LoadingSkeleton
-            kind="form"
-            label={t("editor.loadingTitle", { title })}
-            className="qr-placeholder"
-          >
-            <SkeletonBlock shape="rect" />
-          </LoadingSkeleton>
-        )}
-      </div>
-      {error && (
-        <DialogFooter>
-          <Button type="button" variant="secondary" onClick={close}>
-            {t("common.cancel")}
-          </Button>
-          {retry && (
-            <Button type="button" onClick={retry}>
-              {t("editor.reload")}
-            </Button>
+      <div className="relative mx-auto mb-2 aspect-square min-h-0 w-full max-w-72">
+        <div className="absolute inset-0 flex flex-col gap-3 overflow-y-auto">
+          {error ? (
+            <>
+              <Issue error={error} />
+              <DialogFooter>
+                <Button type="button" variant="secondary" onClick={close}>
+                  {t("common.cancel")}
+                </Button>
+                {retry && (
+                  <Button type="button" onClick={retry}>
+                    {t("editor.reload")}
+                  </Button>
+                )}
+              </DialogFooter>
+            </>
+          ) : (
+            (children ?? (
+              <LoadingSkeleton
+                kind="form"
+                label={t("editor.loadingTitle", { title })}
+                className="size-full p-4"
+              >
+                <SkeletonBlock shape="rect" className="size-full" />
+              </LoadingSkeleton>
+            ))
           )}
-        </DialogFooter>
-      )}
+        </div>
+      </div>
     </>
   );
 }

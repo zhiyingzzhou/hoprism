@@ -161,8 +161,18 @@ test("admin creates scoped user, enforces per-backend RBAC, self-service account
   // Profiles shows operate controls on Replay laboratory, hides write actions on readonly Core B
   await openPage(page, lab, "/profiles");
   await expect(page.getByRole("button", { name: "新建", exact: true })).toBeVisible();
+  const runtime = page.locator('[data-runtime-source="Replay provider"]');
+  await expect(runtime.getByRole("button", { name: "更新订阅", exact: true })).toBeVisible();
   await pick(page.getByLabel("当前后端"), "Core B");
   await expect(page.getByRole("button", { name: "新建", exact: true })).toHaveCount(0);
+
+  await expect(runtime).toBeVisible();
+  await expect(runtime.getByRole("button", { name: "更新订阅", exact: true })).toHaveCount(0);
+  await runtime.getByRole("button", { name: /查看.*节点/ }).click();
+  const details = page.getByRole("dialog", { name: "代理集合" });
+  await expect(details.getByRole("button", { name: /Replay A/ })).toBeDisabled();
+  await expect(details.getByRole("button", { name: "健康检查" })).toHaveCount(0);
+  await details.getByRole("button", { name: "关闭", exact: true }).click();
 
   // Account self-service: update display name and change password, then verify re-login
   await page.getByRole("button", { name: "Ops User", exact: true }).click();

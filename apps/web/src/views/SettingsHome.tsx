@@ -1,5 +1,6 @@
 import { Network, RotateCw, Settings, SlidersHorizontal } from "lucide-react";
 import { Fragment, lazy, useEffect, useId, useRef, useState } from "react";
+import { lazyDialog } from "@/components/LazyDialog";
 import { SkeletonBlock } from "@/components/LoadingSkeleton";
 import { BasePage } from "@/components/layout/BasePage";
 import { LayoutViewerFields } from "@/components/layout/LayoutViewerDialog";
@@ -30,6 +31,13 @@ import {
 } from "@/lib/queries/core";
 import { updatePreferences, useSettings } from "@/lib/queries/settings";
 import { resolveSkin, skinOptions } from "@/lib/skins";
+import {
+  AuditLogsDialog,
+  ClashCoreDialog,
+  KernelListenersDialog,
+  ProxyPACDialog,
+  SystemUpdateDialog,
+} from "@/views/settings/dialogs";
 import { BackupSettingsSkeleton } from "./BackupSkeleton";
 import { ProfileDialog, type ProfileDialogRequest } from "./ProfileDialog";
 import { runtimeProfileDialog } from "./RuntimeProfile";
@@ -50,6 +58,7 @@ import {
   isRuntimeSwitch,
 } from "./settings/HomeSettingsGrid";
 import { ProxyEnvironmentSetting } from "./settings/ProxyEnvironmentSetting";
+import { portSummary } from "./settings/proxy-access";
 import { SectionLayoutFrame, SectionLayoutSkeleton } from "./settings/SectionLayoutFrame";
 import { HomeSettingPlaceholder, SettingsHomeCardsSkeleton } from "./settings/SettingsSkeleton";
 import { UnifiedDelaySetting } from "./settings/UnifiedDelaySetting";
@@ -59,36 +68,31 @@ import "./settings-home.css";
 const Backups = lazy(() => import("./Backups"));
 const LayoutViewer = lazy(() => import("@/components/layout/LayoutViewer"));
 const SectionLayout = lazy(() => import("./settings/SectionLayout"));
-const AuditLogsDialog = lazy(() =>
-  import("./settings/AuditLogsDialog").then((m) => ({ default: m.AuditLogsDialog })),
+const GeoIPDialog = lazyDialog(() => import("@/views/settings/GeoIPDialog"), {
+  title: "geoip.title",
+  height: "tall",
+});
+const MiscSettingsDialog = lazyDialog(() => import("@/views/settings/MiscSettingsDialog"), {
+  title: "pref.miscTitle",
+  height: "tall",
+});
+const PersonalPreferenceDialog = lazyDialog(
+  () => import("@/views/settings/PersonalPreferenceDialog"),
+  {
+    title: (p) => (p.kind === "theme" ? "cfg.labelTheme" : "cfg.labelHotkeys"),
+    height: "workspace",
+  },
 );
-const ClashCoreDialog = lazy(() => import("./settings/ClashCoreDialog"));
-const GeoIPDialog = lazy(() =>
-  import("./settings/GeoIPDialog").then((m) => ({ default: m.GeoIPDialog })),
-);
-const KernelListenersDialog = lazy(() => import("./settings/KernelListenersDialog"));
-const MiscSettingsDialog = lazy(() =>
-  import("./settings/MiscSettingsDialog").then((m) => ({ default: m.MiscSettingsDialog })),
-);
-const PersonalPreferenceDialog = lazy(() =>
-  import("./settings/PersonalPreferenceDialog").then((m) => ({
-    default: m.PersonalPreferenceDialog,
-  })),
-);
-const ProxyPACDialog = lazy(() =>
-  import("./settings/ProxyPACDialog").then((m) => ({ default: m.ProxyPACDialog })),
-);
-const SystemUpdateDialog = lazy(() =>
-  import("./settings/SystemUpdateDialog").then((m) => ({ default: m.SystemUpdateDialog })),
-);
-const WebhookSettings = lazy(() =>
-  import("./settings/WebhookSettings").then((m) => ({ default: m.WebhookSettings })),
-);
+const WebhookSettings = lazyDialog(() => import("@/views/settings/WebhookSettings"), {
+  title: "webhook.title",
+  height: "workspace",
+});
 function BackupDialog({ managed, close }: { managed: boolean; close: () => void }) {
   const action = useAction();
   const { t } = useI18n();
   return (
     <ModalDialog
+      height="workspace"
       open
       title={t("settings.backups")}
       disableOk
@@ -310,7 +314,7 @@ export default function SettingsHome({ open }: { open: (tab: Tab, section?: Sett
               {config.isLoading ? (
                 <SkeletonBlock style={{ width: "5ch" }} />
               ) : (
-                String(config.data?.["mixed-port"] ?? "—")
+                portSummary(config.data)
               )}
             </Button>
           </SettingItem>
@@ -466,26 +470,24 @@ export default function SettingsHome({ open }: { open: (tab: Tab, section?: Sett
         </SectionLayoutFrame>
       )}
       {dialog === "backups" && <BackupDialog close={closeDialog} managed={backend.managed} />}
-      <PageLoader key={dialog} fallback={null}>
-        {dialog === "webhooks" && <WebhookSettings close={closeDialog} />}
-        {dialog === "auditLogs" && <AuditLogsDialog close={closeDialog} />}
-        {dialog === "geoip" && <GeoIPDialog close={closeDialog} />}
-        {dialog === "systemUpdate" && <SystemUpdateDialog close={closeDialog} />}
-        {dialog === "listeners" && <KernelListenersDialog close={closeDialog} />}
-        {dialog === "clashCore" && <ClashCoreDialog close={closeDialog} />}
-        {dialog === "pac" && <ProxyPACDialog backend={backend} close={closeDialog} />}
-        {dialog === "misc" && prefs.data && (
-          <MiscSettingsDialog settings={prefs.data} close={closeDialog} />
-        )}
-        {(dialog === "theme" || dialog === "hotkeys") && prefs.data && (
-          <PersonalPreferenceDialog
-            key={dialog}
-            kind={dialog}
-            settings={prefs.data}
-            close={closeDialog}
-          />
-        )}
-      </PageLoader>
+      {dialog === "webhooks" && <WebhookSettings close={closeDialog} />}
+      {dialog === "auditLogs" && <AuditLogsDialog close={closeDialog} />}
+      {dialog === "geoip" && <GeoIPDialog close={closeDialog} />}
+      {dialog === "systemUpdate" && <SystemUpdateDialog close={closeDialog} />}
+      {dialog === "listeners" && <KernelListenersDialog close={closeDialog} />}
+      {dialog === "clashCore" && <ClashCoreDialog close={closeDialog} />}
+      {dialog === "pac" && <ProxyPACDialog backend={backend} close={closeDialog} />}
+      {dialog === "misc" && prefs.data && (
+        <MiscSettingsDialog settings={prefs.data} close={closeDialog} />
+      )}
+      {(dialog === "theme" || dialog === "hotkeys") && prefs.data && (
+        <PersonalPreferenceDialog
+          key={dialog}
+          kind={dialog}
+          settings={prefs.data}
+          close={closeDialog}
+        />
+      )}
       {dialog === "appearance" && (
         <ModalDialog
           open

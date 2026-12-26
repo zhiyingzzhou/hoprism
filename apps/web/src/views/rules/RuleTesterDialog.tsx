@@ -4,7 +4,7 @@ import { Field } from "@/components/panel/Field";
 import { Tag } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Choice } from "@/components/ui/Choice";
-import { ModalDialog } from "@/components/ui/Dialog";
+import { FormDialogContent } from "@/components/ui/Dialog";
 import { Input } from "@/components/ui/Input";
 import { Notice } from "@/components/ui/Notice";
 import { useI18n } from "@/i18n";
@@ -14,7 +14,13 @@ import { useMountedRef, useRequestController } from "@/lib/useRequestController"
 import { evaluateRules, type MatchQuery } from "./matcher";
 import type { IndexedRule } from "./model";
 
-export function RuleTesterDialog({ rules, close }: { rules: IndexedRule[]; close: () => void }) {
+export default function RuleTesterDialog({
+  rules,
+  close,
+}: {
+  rules: IndexedRule[];
+  close: () => void;
+}) {
   const { backend } = useApp();
   const { t } = useI18n();
   const [domain, setDomain] = useState("");
@@ -96,13 +102,11 @@ export function RuleTesterDialog({ rules, close }: { rules: IndexedRule[]; close
   }
 
   return (
-    <ModalDialog
-      open
+    <FormDialogContent
       title={t("ruleTester.title")}
       disableOk
       cancelBtn={t("common.close")}
       onCancel={close}
-      onClose={close}
     >
       <div className="space-y-4">
         <Notice tone="neutral" role="note">
@@ -223,6 +227,6 @@ export function RuleTesterDialog({ rules, close }: { rules: IndexedRule[]; close
           )}
         </div>
       </div>
-    </ModalDialog>
+    </FormDialogContent>
   );
 }

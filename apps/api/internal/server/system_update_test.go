@@ -71,6 +71,25 @@ func makeStubArchive(t *testing.T, content []byte) []byte {
 	return buf.Bytes()
 }
 
+func TestUpdateCheckProxyRequiresDeploymentController(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || r.URL.Path != "/configs" {
+			http.NotFound(w, r)
+			return
+		}
+		send(w, 200, object{"mixed-port": 0, "port": 7890})
+	}))
+	defer upstream.Close()
+	srv := isolatedApp(t, upstream.URL)
+	if proxy := srv.updateCheckProxy(t.Context()); proxy != nil {
+		t.Fatal("untrusted controller used for update check")
+	}
+	srv.cfg.SuggestedURL = upstream.URL + "/"
+	if proxy := srv.updateCheckProxy(t.Context()); proxy == nil || proxy.String() != "http://127.0.0.1:7890" {
+		t.Fatalf("expected HTTP listener when mixed port is off, got %v", proxy)
+	}
+}
+
 func TestSystemUpdateEndpointsAndAuth(t *testing.T) {
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		send(w, 200, object{"version": "v1.19.33", "mode": "rule"})

@@ -1,9 +1,9 @@
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { ArrowUp } from "lucide-react";
-import { lazy, useCallback, useDeferredValue, useMemo, useRef, useState } from "react";
+import { useCallback, useDeferredValue, useMemo, useRef, useState } from "react";
 import { useConfirmation } from "@/components/Confirmation";
+import { lazyDialog } from "@/components/LazyDialog";
 import { BasePage } from "@/components/layout/BasePage";
-import { PageLoader } from "@/components/PageLoader";
 import { Empty, Issue } from "@/components/panel/Empty";
 import { IconBtn } from "@/components/ui/Button";
 import { ScrollArea } from "@/components/ui/ScrollArea";
@@ -25,9 +25,10 @@ import { type RuleDialogKind, RuleToolbar } from "./rules/RuleToolbar";
 import { RuleVirtualRow } from "./rules/RuleVirtualRow";
 import { RuleChangeDialog, sourceEntry, useRuleSource } from "./rules/SourceRules";
 
-const RuleTesterDialog = lazy(() =>
-  import("./rules/RuleTesterDialog").then((m) => ({ default: m.RuleTesterDialog })),
-);
+const RuleTesterDialog = lazyDialog(() => import("@/views/rules/RuleTesterDialog"), {
+  title: "ruleTester.title",
+  height: "workspace",
+});
 
 const emptyProxies: Record<string, ProxyNode> = {};
 
@@ -320,11 +321,7 @@ export default function Rules() {
           close={() => setEditing(null)}
         />
       )}
-      {dialog === "tester" && (
-        <PageLoader fallback={null}>
-          <RuleTesterDialog rules={rows} close={() => setDialog(null)} />
-        </PageLoader>
-      )}
+      {dialog === "tester" && <RuleTesterDialog rules={rows} close={() => setDialog(null)} />}
       {dialog === "options" && (
         <RuleOptions
           preferences={prefs}

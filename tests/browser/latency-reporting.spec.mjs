@@ -58,6 +58,8 @@ test("delay-sorted nodes stay frozen during single-node and in-flight group test
     all: entries.map(([name]) => name),
     now: "Node A",
   };
+  // Force the per-node fallback so individual responses can finish out of order.
+  await page.route("**/backends/*/delays", (route) => route.fulfill({ status: 404 }));
   let stage = "single-a";
   const pendingA = Promise.withResolvers();
   let pendingB = Promise.withResolvers();
@@ -200,4 +202,110 @@ test.describe("a real kernel distinguishes delay failures", () => {
       await new Promise((done) => server.close(done));
     }
   });
+});
+
+test("the existing proxy poll replaces stale failures and measurements, scoped by provider and target", async ({
+  page,
+  lab,
+}, info) => {
+  const { proxies, provider, probes } = lab.replay;
+  const groupUrl = "http://www.gstatic.com/generate_204",
+    providerUrl = "https://www.gstatic.com/generate_204";
+  const a = "Replay A",
+    b = "Replay B";
+  const history = (delay, time) => ({ history: [{ time, delay }] });
+  function update(name, group, collection, offset) {
+    proxies[name].extra = {
+      [groupUrl]: history(group, new Date(Date.now() + offset).toISOString()),
+      [providerUrl]: history(collection, new Date(Date.now() + offset).toISOString()),
+    };
+  }
+  proxies.LAB.testUrl = groupUrl;
+  proxies[a]["provider-name"] = provider.name;
+  proxies[b]["provider-name"] = "Other";
+  provider.testUrl = providerUrl;
+  update(a, 100, 45, -60000);
+  update(b, 101, 88, -60000);
+  provider.proxies = structuredClone(provider.proxies);
+  probes.set(a, [503, { message: "failed" }]);
+  const requests = [];
+  page.on("request", (r) => {
+    if (!r.url().endsWith("/core")) return;
+    const data = r.postDataJSON();
+    if (/delay/i.test(data.op)) requests.push([data.op, data.query.url]);
+  });
+  const first = page.getByRole("button", { name: "测试 Replay A", exact: true });
+  const second = page.getByRole("button", { name: "测试 Replay B", exact: true });
+  const header = page.locator('[data-proxy-header="LAB"] .proxy-group-label');
+  const details = page.getByRole("button", { name: "查看 Replay A 的测速详情" });
+  const openCollection = async () => {
+    await page.getByRole("button", { name: "代理集合", exact: true }).click();
+    await page.getByRole("button", { name: "节点与健康检查" }).click();
+    await page.getByRole("button", { name: /个节点$/ }).click();
+  };
+  const row = page.locator('[data-provider="Replay provider"]');
+  const member = row.getByRole("button", { name: /^Replay A ·/ });
+  await openPage(page, lab, "/proxies");
+  await setExpanded(header);
+  await expect(first).toHaveText("100");
+  await first.click();
+  await expect(first).toHaveText("失败");
+  await details.click();
+  await expect(page.getByRole("tooltip")).toContainText("HTTP 503");
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("tooltip")).toHaveCount(0);
+  await second.click();
+  await expect(second).toHaveText("27");
+  await openCollection();
+  await expect(member).toContainText("45 ms");
+  await member.click();
+  await expect(member).toContainText("31 ms");
+  update(a, 66, 0, 1000);
+  update(b, 0, 999, 1000);
+  await expect(member).toContainText("失败", { timeout: 25000 });
+  await expect(row.getByRole("button", { name: /^Replay B ·/ })).toContainText("88 ms");
+  await details.click();
+  await expect(page.getByRole("tooltip")).toContainText(providerUrl);
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("tooltip")).toHaveCount(0);
+  await expect(member).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(first).toHaveText("66");
+  await expect(second).toHaveText("失败");
+  await page.reload();
+  await setExpanded(header);
+  await expect(first).toHaveText("66");
+  await expect(second).toHaveText("失败");
+  expect(requests).toEqual([
+    ["delay", groupUrl],
+    ["delay", groupUrl],
+    ["providerDelay", providerUrl],
+  ]);
+  await evidence(info, "latency-refresh", { requests, group: [66, 0], provider: [0, 88] });
+});
+
+test("an interrupted group stream keeps completed results and releases missing members without reprobing", async ({
+  page,
+  lab,
+}) => {
+  let batches = 0;
+  await page.route("**/backends/*/delays", (route) => {
+    batches++;
+    const { targets } = route.request().postDataJSON();
+    const first = targets.find((t) => t.name === "Replay A");
+    const line = JSON.stringify({ results: { [first.key]: { delay: 36 } } });
+    return route.fulfill({ contentType: "application/x-ndjson", body: `${line}\n{"results":` });
+  });
+  await openPage(page, lab, "/proxies");
+  const group = page.locator('[data-proxy-header="LAB"]');
+  await setExpanded(group.locator(".proxy-group-label"));
+  await group.getByRole("button", { name: "延迟测试", exact: true }).click();
+  const member = page.getByRole("button", { name: "测试 Replay B", exact: true });
+  await expect(page.getByRole("button", { name: "测试 Replay A", exact: true })).toHaveText("36");
+  await expect(member).toHaveText("失败", { timeout: 3500 });
+  await expect(member).toHaveAttribute("data-tooltip-content", /未返回/);
+  expect(batches).toBe(1);
+  expect(lab.replay.requests.has("GET /proxies/Replay B/delay")).toBe(false);
+  await member.click();
+  await expect(member).toHaveText("27");
 });

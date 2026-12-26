@@ -27,7 +27,7 @@ function PageErrorFallback() {
   );
 }
 
-async function reportRenderError(error: Error) {
+export async function reportRenderError(error: Error) {
   console.error("Hoprism render failed", error);
   if (
     !navigator.onLine ||

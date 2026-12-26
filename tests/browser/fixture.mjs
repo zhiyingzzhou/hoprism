@@ -84,6 +84,11 @@ async function managedProcess(file, args, cwd, injected, url, expected, headers 
   }
 }
 
+// Exercise individual reads without the bundled response winning the race.
+export function useBootstrapFallback(page) {
+  return page.route("**/api/bootstrap", (route) => route.fulfill({ status: 503 }));
+}
+
 export const test = base.extend({
   launchOptions: async ({ browserName, launchOptions }, use) => {
     if (browserName !== "firefox" || process.platform !== "darwin") return use(launchOptions);

@@ -1,5 +1,12 @@
 import { pick } from "./controls.mjs";
-import { evidence, expect, openPage, test, useClosedNavigationDrawer } from "./fixture.mjs";
+import {
+  evidence,
+  expect,
+  openPage,
+  test,
+  useBootstrapFallback,
+  useClosedNavigationDrawer,
+} from "./fixture.mjs";
 import { hostOf, idOf } from "./replay-core.mjs";
 
 const inventory = /\/api\/backends$/;
@@ -410,6 +417,7 @@ test("a websocket source change retires its views and retry loop even if the inv
 });
 
 test("an older API without source versions remains readable", async ({ page, lab }, info) => {
+  await useBootstrapFallback(page);
   await page.route(inventory, async (route) => {
     const response = await route.fetch();
     const list = (await response.json()).map(({ sourceVersion, ...backend }) => backend);

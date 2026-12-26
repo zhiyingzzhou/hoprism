@@ -1,9 +1,8 @@
 import { ChevronRight, Cpu, DatabaseZap, Eraser, Settings, Sparkles } from "lucide-react";
-import { lazy, useState } from "react";
+import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useConfirmation } from "@/components/Confirmation";
 import { LoadingSkeleton } from "@/components/LoadingSkeleton";
-import { PageLoader } from "@/components/PageLoader";
 import { Issue } from "@/components/panel/Empty";
 import { Panel } from "@/components/panel/Panel";
 import { Tag } from "@/components/ui/Badge";
@@ -21,6 +20,7 @@ import {
 } from "@/lib/queries/core";
 import { useSettings } from "@/lib/queries/settings";
 import { useViewSignal } from "@/lib/useRequestController";
+import { ClashCoreDialog, KernelListenersDialog } from "@/views/settings/dialogs";
 import { type Fact, HomeFacts } from "./HomeFacts";
 import { HomeClashInfoShape } from "./HomeSkeletons";
 import {
@@ -30,9 +30,6 @@ import {
 } from "./overview/home-info-helpers";
 import { clashCoreAvailable } from "./settings/availability";
 import { detectCoreTrack } from "./settings/core-upgrade-helpers";
-
-const ClashCoreDialog = lazy(() => import("./settings/ClashCoreDialog"));
-const KernelListenersDialog = lazy(() => import("./settings/KernelListenersDialog"));
 
 type MaintenanceOp = "dns" | "fakeip" | "geo";
 
@@ -318,16 +315,8 @@ export function HomeClashInfoCard() {
           </>
         )}
       </Panel>
-      {dialog === "core" && (
-        <PageLoader fallback={null}>
-          <ClashCoreDialog close={() => setDialog(null)} />
-        </PageLoader>
-      )}
-      {dialog === "listeners" && (
-        <PageLoader fallback={null}>
-          <KernelListenersDialog close={() => setDialog(null)} />
-        </PageLoader>
-      )}
+      {dialog === "core" && <ClashCoreDialog close={() => setDialog(null)} />}
+      {dialog === "listeners" && <KernelListenersDialog close={() => setDialog(null)} />}
     </>
   );
 }

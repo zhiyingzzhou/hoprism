@@ -2,10 +2,21 @@
 package httpclient
 
 import (
+	"crypto/tls"
+	"errors"
 	"net"
 	"net/http"
+	"strings"
 	"time"
 )
+
+// IsTLSError recognizes handshake and certificate failures wrapped by net/http.
+func IsTLSError(err error) bool {
+	var cert *tls.CertificateVerificationError
+	var record tls.RecordHeaderError
+	var alert tls.AlertError
+	return err != nil && (errors.As(err, &cert) || errors.As(err, &record) || errors.As(err, &alert) || strings.Contains(err.Error(), "tls:"))
+}
 
 // NewTransport builds a pooled HTTP transport with bounded dial and handshake timeouts.
 func NewTransport() *http.Transport {

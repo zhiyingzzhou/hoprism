@@ -9,6 +9,12 @@ import {
   previewProfileActivation,
   reactivateProfile,
 } from "@/lib/queries/profiles";
+import { useMountedRef } from "@/lib/useRequestController";
+
+type BaselineRequest =
+  | { mode: "preview"; item: Profile; keepChain: boolean }
+  | { mode: "activate"; id: string; force: boolean }
+  | { mode: "update" };
 
 export type DiffPreviewTarget = {
   profileId: string;
@@ -30,7 +36,6 @@ export function useProfileActivation({
   notice,
   setError,
   lock,
-  onBaselineRequired,
 }: {
   backend: Backend;
   current?: string;
@@ -41,9 +46,10 @@ export function useProfileActivation({
   notice: (message: string, level?: NoticeLevel) => void;
   setError: (error: Error | null) => void;
   lock: React.RefObject<boolean>;
-  onBaselineRequired?: (id: string) => void;
 }) {
   const { t } = useI18n();
+  const mounted = useMountedRef();
+  const [baseline, setBaseline] = useState<BaselineRequest | null>(null);
   const [activating, setActivating] = useState("");
   const [visibleSwitch, setVisibleSwitch] = useState("");
   const [diffTarget, setDiffTarget] = useState<DiffPreviewTarget | null>(null);
@@ -68,20 +74,21 @@ export function useProfileActivation({
   const activeState = () => qc.getQueryData<Models["State"]>(sourceQueryKey("state", backend));
 
   function openActivationPreview(item: Profile, keepChain: boolean) {
+    if (lock.current) return;
     diffAbort.current?.abort();
     const controller = new AbortController();
     diffAbort.current = controller;
-    setDiffTarget({
+    const live = activeState();
+    const target = {
       profileId: item.id,
       profileName: item.name,
       keepChain,
       loading: true,
       preview: null,
       error: null,
-    });
-    void (async () => {
+    };
+    const load = async () => {
       try {
-        const live = activeState();
         const preview = await previewProfileActivation(
           backend,
           live,
@@ -91,23 +98,22 @@ export function useProfileActivation({
           true,
         );
         if (!controller.signal.aborted) {
-          setDiffTarget((prev) => (prev ? { ...prev, loading: false, preview } : prev));
+          setDiffTarget({ ...target, loading: false, preview });
         }
       } catch (problem) {
-        if (!controller.signal.aborted) {
-          if (problem instanceof ApiError && problem.code === "BASELINE_REQUIRED") {
-            setDiffTarget(null);
-            await stateRefetch();
-            if (controller.signal.aborted) return;
-            onBaselineRequired?.(item.id);
-            return;
-          }
-          setDiffTarget((prev) =>
-            prev ? { ...prev, loading: false, error: problem as Error } : prev,
-          );
+        if (controller.signal.aborted) return;
+        if (problem instanceof ApiError && problem.code === "BASELINE_REQUIRED") {
+          setDiffTarget(null);
+          setBaseline({ mode: "preview", item, keepChain });
+          return;
         }
+        setDiffTarget({ ...target, loading: false, error: problem as Error });
       }
-    })();
+    };
+    // Without a baseline the server decides whether to show registration or the diff.
+    if (!live?.hasBaseline) return void run(load);
+    setDiffTarget(target);
+    void load();
   }
 
   function loadActivationFullYaml() {
@@ -199,11 +205,11 @@ export function useProfileActivation({
             if (!queued.current) notice(t("profileView.switched"));
           } catch (problem) {
             queued.current = null;
-            await stateRefetch();
             if (problem instanceof ApiError && problem.code === "BASELINE_REQUIRED") {
-              onBaselineRequired?.(request.id);
+              setBaseline({ mode: "activate", ...request });
               return;
             }
+            await stateRefetch();
             throw problem;
           }
         }
@@ -215,7 +221,16 @@ export function useProfileActivation({
     });
   }
 
+  function resumeAfterBaseline() {
+    if (!mounted.current) return;
+    if (baseline?.mode === "preview") openActivationPreview(baseline.item, baseline.keepChain);
+    if (baseline?.mode === "activate") choose(baseline.id, baseline.force);
+  }
+
   return {
+    baseline,
+    setBaseline,
+    resumeAfterBaseline,
     activating,
     visibleSwitch,
     diffTarget,

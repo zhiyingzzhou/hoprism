@@ -195,6 +195,11 @@ test("a confirmed filtered close stops dispatching queued IDs after controller r
   });
   await page.route(core, async (route) => {
     const operation = route.request().postDataJSON();
+    // Simulate a legacy controller to exercise the bounded per-ID queue.
+    if (operation.op === "closeBatch") {
+      expect(operation.body.ids).toHaveLength(10);
+      return route.fulfill({ status: 404 });
+    }
     if (operation.op !== "close") return route.continue();
     sent.push(operation.name);
     if (sent.length === 4) wave.resolve();

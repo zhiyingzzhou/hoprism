@@ -665,6 +665,8 @@
     color: var(--muted-foreground);
   }
   .quota-gauge {
+    display: flex;
+    flex-direction: column;
     min-width: 0;
     padding: 12px 16px;
     border: 1px solid var(--border);

@@ -360,10 +360,10 @@ async function verifyBackend(page, mobile, kind, scope, result) {
     await go("订阅", "/profile");
     await expect(main.getByLabel("订阅文件链接")).toBeVisible();
     await expect(heading(main, "全局扩展覆写配置", 2)).toBeVisible();
-    const runtime = button(main, "查看运行时订阅");
+    const runtime = button(main, "当前配置");
     if (canPublish) await expect(runtime).toBeEnabled();
     else await expect(runtime).toBeDisabled();
-    return canPublish ? "订阅管理及查看运行时订阅入口" : "订阅管理及运行时订阅的能力限制";
+    return canPublish ? "订阅管理及当前配置入口" : "订阅管理及当前配置的能力限制";
   });
 
   await check("连接", async () => {

@@ -3,11 +3,13 @@ import test from "node:test";
 import { getCurrentLanguage, setCurrentLanguage } from "../../apps/web/src/i18n/messages.ts";
 import {
   compareByDelay,
+  failureDetails,
   historyLatency,
   latencyFailure,
   latencyLabel,
   latencyTextClass,
   latencyTone,
+  latestLatency,
   settledLatency,
   testing,
   testingLatency,
@@ -327,4 +329,31 @@ test("nodeMatcher delay threshold filter keeps prior measured nodes visible whil
   assert.equal(matcher.valid, true);
   assert.equal(matcher.test("Fast"), true);
   assert.equal(matcher.test("Slow"), false);
+});
+
+test("only newer valid samples can replace a finished probe", () => {
+  const checkedAt = Date.parse("2026-12-26T10:00:00Z");
+  const local = { state: "timeout", message: "HTTP 504", checkedAt };
+  const sample = { delay: 32, time: new Date(checkedAt + 1).toISOString() };
+  for (const time of [
+    undefined,
+    "invalid",
+    new Date(checkedAt - 1).toISOString(),
+    new Date(checkedAt).toISOString(),
+  ])
+    assert.equal(latestLatency(local, { ...sample, time }, "mihomo"), local);
+  assert.equal(latestLatency(local, { ...sample, delay: -1 }, "mihomo"), local);
+  const running = testingLatency(local);
+  assert.equal(latestLatency(running, sample, "mihomo"), running);
+  const success = latestLatency(local, sample, "mihomo");
+  assert.equal(success.ms, 32);
+  const zero = { time: new Date(checkedAt + 2).toISOString(), delay: 0 };
+  assert.equal(latestLatency(success, zero, "mihomo").state, "error");
+  assert.equal(latestLatency(success, zero, "honk").ms, 0);
+  const details = failureDetails({
+    ...local,
+    target: "https://user:pass@probe.example/private?token=x#frag",
+  });
+  assert.match(details, /HTTP 504 · https:\/\/probe.example · /);
+  assert.doesNotMatch(details, /user|pass|private|token|frag/);
 });

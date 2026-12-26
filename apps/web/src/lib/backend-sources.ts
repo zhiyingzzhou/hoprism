@@ -31,7 +31,7 @@ export const scopedCaches = new Set([
   "dav-records",
   "metrics-history",
   "proxy-pac",
-  "mixed-proxy-address",
+  "pac-proxy-address",
 ]);
 
 export function invalidateBackendCaches(id: string) {

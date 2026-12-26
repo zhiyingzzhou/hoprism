@@ -35,7 +35,7 @@ test("real Mihomo proxy and rule provider refresh; health-check, provider-member
     }),
   );
   const beforeNodes = nodeSource.requests;
-  await provider.getByRole("button", { name: "更新", exact: true }).click();
+  await provider.getByRole("button", { name: "更新订阅", exact: true }).click();
   await expect.poll(() => nodeSource.requests).toBeGreaterThan(beforeNodes);
   await expect(provider.getByRole("button", { name: /Local direct B/ })).toBeVisible();
   await expect

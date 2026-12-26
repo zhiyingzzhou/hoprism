@@ -32,6 +32,7 @@ export function IconSettingsDialog({
   const { t } = useI18n();
   return (
     <DialogFrame
+      height="form"
       open={open}
       onClose={() => {
         if (!busy) close();

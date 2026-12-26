@@ -211,7 +211,7 @@ test("virtual log estimates follow the scroll container as wrapped entries chang
   await evidence(info, "log-container-estimates", { measurements: observations });
 });
 
-test("idle streams avoid polling and only parse the newest connection snapshot in a burst", async ({
+test("idle streams avoid polling and preserve every connection delta in a burst", async ({
   page,
   lab,
 }, info) => {
@@ -248,6 +248,9 @@ test("idle streams avoid polling and only parse the newest connection snapshot i
     const idleTicks = window.streamMeasurements.ticks() - before;
     for (let index = 0; index < 64; index++) {
       window.testStream.send("primary", {
+        delta: true,
+        reset: index === 0,
+        seq: index + 1,
         fixtureSnapshot: index,
         connections: [
           {
@@ -259,15 +262,39 @@ test("idle streams avoid polling and only parse the newest connection snapshot i
     }
     return { idleTicks, sent: 64 };
   });
-  await expect(page.locator('[data-connection-id="burst-63"]')).toBeVisible();
+  await expect(page.getByTestId("connection-count")).toHaveAttribute("data-count", "64");
   const parsed = await page.evaluate(() => window.streamMeasurements.parsed);
   await evidence(info, "stream-snapshot-burst", {
     ...metrics,
     idleWindowMs: 480,
     parsed,
   });
-  expect(parsed).toEqual([63]);
+  expect(parsed).toEqual(Array.from({ length: metrics.sent }, (_, i) => i));
   expect(metrics.idleTicks).toBe(0);
+});
+
+test("full traffic snapshots coalesce to the newest frame in a burst", async ({ page, lab }) => {
+  await controlFrames(page, "traffic");
+  await openPage(page, lab, "/");
+  await waitForStream(page);
+  const parsed = await page.evaluate(async () => {
+    const parse = JSON.parse;
+    const seen = [];
+    JSON.parse = (text, reviver) => {
+      const frame = parse(text, reviver);
+      if (frame?.fixtureSnapshot !== undefined) seen.push(frame.fixtureSnapshot);
+      return frame;
+    };
+    try {
+      for (let i = 0; i < 64; i++)
+        window.testStream.send("primary", { fixtureSnapshot: i, up: i, down: 0 });
+      await new Promise((resolve) => setTimeout(resolve, 160));
+      return seen;
+    } finally {
+      JSON.parse = parse;
+    }
+  });
+  expect(parsed).toEqual([63]);
 });
 
 async function navigate(page, name, path) {

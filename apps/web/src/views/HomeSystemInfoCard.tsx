@@ -16,6 +16,7 @@ import { supportsRuntimeSettings } from "@/lib/queries/core";
 import { useStateInfo } from "@/lib/queries/profiles";
 import { useSettings, useSystemInfo } from "@/lib/queries/settings";
 import { useSystemUpdate, useSystemUpdateStatus } from "@/lib/queries/system-update";
+import { AuditLogsDialog, ProxyPACDialog, SystemUpdateDialog } from "@/views/settings/dialogs";
 import { BackupSettingsSkeleton } from "./BackupSkeleton";
 import { type Fact, HomeFacts } from "./HomeFacts";
 import { HomeSystemInfoShape } from "./HomeSkeletons";
@@ -25,15 +26,6 @@ import { copyProxyEnvironment } from "./settings/read-mixed-proxy-address";
 import { isRestartPending } from "./settings/system-update-helpers";
 
 const Backups = lazy(() => import("./Backups"));
-const AuditLogsDialog = lazy(() =>
-  import("./settings/AuditLogsDialog").then((m) => ({ default: m.AuditLogsDialog })),
-);
-const ProxyPACDialog = lazy(() =>
-  import("./settings/ProxyPACDialog").then((m) => ({ default: m.ProxyPACDialog })),
-);
-const SystemUpdateDialog = lazy(() =>
-  import("./settings/SystemUpdateDialog").then((m) => ({ default: m.SystemUpdateDialog })),
-);
 const UPTIME_TICK_MS = 60_000;
 
 export function HomeSystemInfoCard() {
@@ -341,23 +333,12 @@ export function HomeSystemInfoCard() {
           </>
         )}
       </Panel>
-      {dialog === "pac" && (
-        <PageLoader fallback={null}>
-          <ProxyPACDialog backend={backend} close={() => setDialog(null)} />
-        </PageLoader>
-      )}
-      {dialog === "audit" && (
-        <PageLoader fallback={null}>
-          <AuditLogsDialog close={() => setDialog(null)} />
-        </PageLoader>
-      )}
-      {dialog === "update" && (
-        <PageLoader fallback={null}>
-          <SystemUpdateDialog close={() => setDialog(null)} />
-        </PageLoader>
-      )}
+      {dialog === "pac" && <ProxyPACDialog backend={backend} close={() => setDialog(null)} />}
+      {dialog === "audit" && <AuditLogsDialog close={() => setDialog(null)} />}
+      {dialog === "update" && <SystemUpdateDialog close={() => setDialog(null)} />}
       {dialog === "backups" && (
         <ModalDialog
+          height="workspace"
           open
           title={t("home.system.backupsTitle")}
           disableOk

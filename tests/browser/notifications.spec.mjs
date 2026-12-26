@@ -1,4 +1,4 @@
-import { evidence, expect, openPage, test } from "./fixture.mjs";
+import { evidence, expect, openPage, test, useBootstrapFallback } from "./fixture.mjs";
 
 const preferences = "/settings?tab=preferences&section=import";
 
@@ -88,6 +88,7 @@ test("settings import errors have one announcement and filled notices keep white
 });
 
 test("failed settings loads keep one retryable page error", async ({ page, lab }) => {
+  await useBootstrapFallback(page);
   let offline = true;
   await page.route("**/api/settings", (route) =>
     offline

@@ -945,6 +945,11 @@ test("unified self-hosted Twemoji font loads lazily on emoji text across all fon
   page,
   lab,
 }) => {
+  // Exercise the bundled fallback even when the host has a native emoji font.
+  const session = await page.context().newCDPSession(page);
+  await session.send("DOM.enable");
+  await session.send("CSS.enable");
+  await session.send("CSS.setLocalFontsEnabled", { enabled: false });
   const emojiFontStatuses = [];
   page.on("response", (response) => {
     if (/\/assets\/twemoji-[^/]+\.woff2/i.test(response.url())) {

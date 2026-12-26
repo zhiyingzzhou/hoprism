@@ -76,8 +76,8 @@ export function formatNumber(value: number) {
 export function formatClock(value: Date) {
   return value.toLocaleTimeString(getCurrentLanguage(), { hour12: false });
 }
-export function commandShortcut() {
+export function commandShortcut(key = "K") {
   return typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform)
-    ? "⌘ K"
-    : "Ctrl + K";
+    ? `⌘ ${key}`
+    : `Ctrl + ${key}`;
 }

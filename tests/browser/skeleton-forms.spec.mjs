@@ -8,6 +8,15 @@ const asset = (name) => new RegExp(`/assets/${name}-[^/]+\\.js$`);
 const profileDocument = "rules: ['DOMAIN,forms.fixture.invalid,DIRECT', 'MATCH,DIRECT']";
 
 async function pause(page, pattern, { method = "GET", error, json } = {}) {
+  if (pattern === "**/api/settings") {
+    // Keep bootstrap from seeding the query that this scenario explicitly delays.
+    await page.route("**/api/bootstrap", async (route) => {
+      const response = await route.fetch();
+      const data = await response.json();
+      delete data.preferences;
+      await route.fulfill({ response, json: data });
+    });
+  }
   const gate = Promise.withResolvers();
   let seen = 0,
     released = false;
@@ -59,7 +68,7 @@ async function expectProfileSectionGaps(page) {
     );
     const boxes = [
       ...node.querySelectorAll(
-        ".profile-import-row, .profile-library-note, .profile-grid, .panel-empty, .profile-enhancements",
+        ".profile-import-row, .profile-library-note, .profile-grid, .profile-pairs, .profile-enhancements",
       ),
     ]
       .map((section) => section.getBoundingClientRect())
@@ -101,7 +110,7 @@ function mutations(page) {
     if (
       method === "POST" &&
       pathname.endsWith("/core") &&
-      ["config", "version"].includes(request.postDataJSON()?.op)
+      ["config", "version", "providers", "proxies"].includes(request.postDataJSON()?.op)
     )
       return;
     calls.push(`${method} ${pathname}`);
@@ -260,6 +269,14 @@ test("empty subscription inventory has one page gap in the route skeleton, live 
   await seedSettings(page, lab, "classic", isMobile, { theme: "light" });
   await page.setViewportSize({ width: isMobile ? 320 : 1200, height: 760 });
   const endpoint = "/api/backends/primary/profiles";
+  // This scenario needs an empty controller as well as an empty profile library.
+  await page.route("**/api/backends/primary/core", (route) => {
+    const { op } = route.request().postDataJSON();
+    if (op === "providers") return route.fulfill({ json: { providers: {} } });
+    if (op === "proxies")
+      return route.fulfill({ json: { proxies: { DIRECT: { name: "DIRECT", type: "Direct" } } } });
+    return route.fallback();
+  });
   let drifted = false;
   await page.route("**/api/backends/primary/state", async (route) => {
     if (route.request().method() !== "GET") return route.fallback();
@@ -296,12 +313,22 @@ test("empty subscription inventory has one page gap in the route skeleton, live 
   for (const name of extensions) await expect(button(page, name)).toBeVisible();
   await expect(page.getByLabel("订阅文件链接")).toBeEditable();
   await expect(library.locator(".profile-grid")).toHaveCount(0);
+  const aligned = async () => {
+    const empty = await geometry(library.locator(".panel-empty"));
+    const first = await geometry(library.locator(".enhancement-card").first());
+    const input = await geometry(page.locator(".profile-import-row"));
+    expect(empty.x).toBe(input.x);
+    closeGeometry(empty, first, 1, ["x", "width"]);
+  };
+  await aligned();
   const ready = await expectProfileSectionGaps(page);
   expect(ready.gaps).toHaveLength(2);
+  await page.screenshot({ path: info.outputPath("empty-library.png"), scale: "css" });
   await capture(page, info, "empty-profile-ready");
   const primary = page.viewportSize();
   const secondary = { ...primary, width: isMobile ? 390 : 780 };
   await page.setViewportSize(secondary);
+  await aligned();
   const secondaryReady = await expectProfileSectionGaps(page);
   expect(secondaryReady.gaps).toHaveLength(2);
   await page.setViewportSize(primary);
@@ -376,8 +403,9 @@ test("cached subscription inventory reserves the real cards and enhancement acti
   await expect(excess).toHaveAttribute("aria-valuetext", "150.0%");
   await expectReadableQuota(cards, 6);
   const ready = await Promise.all([actions.first(), actions.last()].map(geometry));
+  await expect(page.locator("[data-runtime-source]")).toHaveCount(1);
   const readySpacing = await expectProfileSectionGaps(page);
-  expect(readySpacing.gaps).toHaveLength(2);
+  expect(readySpacing.gaps).toHaveLength(3);
   await evidence(info, "cached-profile-actions", {
     count: await cards.count(),
     actions: ready,
@@ -884,7 +912,7 @@ test("profile form chunk and Monaco document read/chunk keep their own dialog ge
     else await merge.dblclick();
     await expect.poll(() => document.count).toBe(1);
     await expect(loading(dialog, "正在读取全局扩展覆写配置…")).toBeVisible();
-    await expect(dialog.getByRole("note")).toContainText("对所有订阅生效");
+    await expect(dialog.getByRole("note")).toContainText("对面板发布的所有订阅生效");
     await expect(button(dialog, "保存")).toHaveCount(0);
     read = await geometry(surface);
     initialPaper = await geometry(dialog);

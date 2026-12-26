@@ -102,7 +102,6 @@ function ResetUserPasswordDialog({ user, close }: { user: UserRecord; close: () 
             <PasswordInput
               name="password"
               autoComplete="new-password"
-              autoFocus
               required
               minLength={8}
               maxLength={1024}

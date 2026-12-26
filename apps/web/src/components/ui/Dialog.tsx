@@ -1,7 +1,15 @@
 import { LoaderCircle, XIcon } from "lucide-react";
 import { Dialog as DialogPrimitive } from "radix-ui";
 import type * as React from "react";
-import { type ReactNode, useCallback, useLayoutEffect, useRef, useState } from "react";
+import {
+  createContext,
+  type ReactNode,
+  useCallback,
+  useContext,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { Button, IconBtn } from "@/components/ui/Button";
 import { getLastMenuOpener } from "@/components/ui/DropdownMenu";
 import { ScrollArea } from "@/components/ui/ScrollArea";
@@ -39,6 +47,14 @@ function DialogOverlay({
     />
   );
 }
+
+const dialogHeights = {
+  command: "h-[calc(min(300px,50dvh)+3.5rem)]",
+  short: "h-88",
+  form: "h-[32rem]",
+  tall: "h-[40rem]",
+  workspace: "h-[46rem]",
+} as const;
 
 const dialogSizes = {
   sm: "sm:max-w-md",
@@ -180,10 +196,22 @@ function DialogDescription({
   );
 }
 
+export const DialogBusyContext = createContext<((busy: boolean) => void) | null>(null);
+
+export function useDialogBusy(busy: boolean) {
+  const setBusy = useContext(DialogBusyContext);
+  useLayoutEffect(() => {
+    if (!setBusy || !busy) return;
+    setBusy(true);
+    return () => setBusy(false);
+  }, [busy, setBusy]);
+}
+
 interface FormDialogContentProps {
   title: ReactNode;
   description?: string;
   titleActions?: ReactNode;
+  toolbar?: ReactNode;
   footerActions?: ReactNode;
   okBtn?: ReactNode;
   okVariant?: "default" | "destructive";
@@ -202,6 +230,7 @@ function FormDialogContent({
   title,
   description,
   titleActions,
+  toolbar,
   footerActions,
   children,
   okBtn,
@@ -215,6 +244,7 @@ function FormDialogContent({
   onOk,
   onCancel,
 }: FormDialogContentProps) {
+  useDialogBusy(!!loading);
   const { t } = useI18n();
   return (
     <>
@@ -227,6 +257,7 @@ function FormDialogContent({
         </DialogDescription>
         {titleActions && <div className="flex flex-wrap items-center gap-2">{titleActions}</div>}
       </DialogHeader>
+      {toolbar}
       <DialogBody className={contentClassName}>{children}</DialogBody>
       <DialogFooter className="flex-row shrink-0 flex-wrap justify-end gap-2 pt-2">
         {footerActions}
@@ -265,13 +296,18 @@ export function captureFocusedOpener(): HTMLElement | null {
   return null;
 }
 
+// A nested dialog can receive focus before Radix moves its document Escape listener.
+const pendingEscapes = new WeakSet<KeyboardEvent>();
+
 type DialogFrameProps = {
   open: boolean;
   compact?: boolean;
+  height?: keyof typeof dialogHeights;
   size?: keyof typeof dialogSizes;
   sheet?: boolean;
   showCloseButton?: boolean;
   className?: string;
+  focusFrame?: boolean;
   contentRef?: React.Ref<HTMLDivElement>;
   returnFocusTo?: React.RefObject<HTMLElement | null>;
   onClose?: () => void;
@@ -285,10 +321,12 @@ function DialogFrame({
   open,
   onClose,
   compact,
+  height,
   size,
   sheet = true,
   showCloseButton = true,
   className,
+  focusFrame,
   contentRef,
   returnFocusTo,
   onCloseAutoFocus,
@@ -332,8 +370,28 @@ function DialogFrame({
         showCloseButton={showCloseButton}
         sheet={sheet}
         size={size ?? (compact ? "sm" : "md")}
-        className={className}
+        className={cn(height && dialogHeights[height], className)}
+        onOpenAutoFocus={(event) => {
+          if (height === "command" || (!focusFrame && !matchMedia("(pointer: coarse)").matches))
+            return;
+          event.preventDefault();
+          localContentRef.current?.focus({ preventScroll: true });
+        }}
         {...contentProps}
+        onEscapeKeyDown={(event) => {
+          if (localContentRef.current?.ariaHidden === "true") {
+            event.preventDefault();
+            pendingEscapes.add(event);
+          } else contentProps.onEscapeKeyDown?.(event);
+        }}
+        onKeyDown={(event) => {
+          if (
+            pendingEscapes.delete(event.nativeEvent) &&
+            event.nativeEvent.composedPath().includes(event.currentTarget)
+          ) {
+            onClose?.();
+          } else contentProps.onKeyDown?.(event);
+        }}
         onCloseAutoFocus={(event) => {
           if (localContentRef.current && localContentRef.current !== event.target) {
             event.preventDefault();
@@ -359,11 +417,13 @@ function ModalDialog({
   open,
   onClose,
   compact,
+  height,
   showCloseButton = true,
   ...content
 }: FormDialogContentProps & {
   open: boolean;
   compact?: boolean;
+  height?: keyof typeof dialogHeights;
   showCloseButton?: boolean;
   onClose?: () => void;
 }) {
@@ -371,6 +431,7 @@ function ModalDialog({
     <DialogFrame
       open={open}
       compact={compact}
+      height={height}
       showCloseButton={showCloseButton && !content.loading}
       onClose={onClose}
     >

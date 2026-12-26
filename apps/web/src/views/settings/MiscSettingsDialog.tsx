@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { ModalDialog } from "@/components/ui/Dialog";
+import { FormDialogContent } from "@/components/ui/Dialog";
 import { ValidatedForm } from "@/components/ui/ValidatedForm";
 import { useI18n } from "@/i18n";
 import type { Models } from "@/lib/api";
@@ -7,7 +7,7 @@ import { useAction } from "@/lib/queries/context";
 import { updatePreferences } from "@/lib/queries/settings";
 import { MiscPreferenceFields } from "./MiscPreferenceFields";
 
-export function MiscSettingsDialog({
+export default function MiscSettingsDialog({
   settings,
   close,
 }: {
@@ -33,8 +33,7 @@ export function MiscSettingsDialog({
     );
   }
   return (
-    <ModalDialog
-      open
+    <FormDialogContent
       title={t("pref.miscTitle")}
       okBtn={t("common.save")}
       cancelBtn={t("common.cancel")}
@@ -42,7 +41,6 @@ export function MiscSettingsDialog({
       loading={action.isPending}
       okDisabled={!Object.keys(draft).length}
       onCancel={close}
-      onClose={() => !action.isPending && close()}
     >
       <ValidatedForm
         validateRef={validateRef}
@@ -60,6 +58,6 @@ export function MiscSettingsDialog({
           />
         </fieldset>
       </ValidatedForm>
-    </ModalDialog>
+    </FormDialogContent>
   );
 }

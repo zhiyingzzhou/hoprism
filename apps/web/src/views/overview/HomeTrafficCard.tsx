@@ -13,6 +13,8 @@ import type { StreamSnapshot } from "@/views/connections/model";
 import { AtlasModuleShape, InsightsShape } from "@/visual/NetworkShapes";
 import { TrafficShape } from "@/visual/TrafficShape";
 import { HomeTrafficTabs, type TrafficView } from "../HomeTrafficTabs";
+import { quotaFallback } from "../proxies/sources";
+import type { RuntimeSources } from "../proxies/useRuntimeSources";
 import { SubscriptionGauge } from "../SubscriptionGauge";
 
 const TrafficChart = lazy(() => import("@/visual/TrafficChart"));
@@ -344,6 +346,7 @@ function InsightsViewBody({ backend }: { backend: Backend }) {
 }
 
 export function HomeTrafficCard({
+  runtime,
   active,
   backend,
   current,
@@ -354,6 +357,7 @@ export function HomeTrafficCard({
 }: {
   active: { isLoading: boolean; error: Error | null };
   backend: Backend;
+  runtime: RuntimeSources;
   current: Profile | undefined;
   exitNode?: string;
   onFilterConnections: (term: string) => void;
@@ -380,9 +384,10 @@ export function HomeTrafficCard({
             )}
             <div className="home-traffic-summary">
               <SubscriptionGauge
-                profile={current}
-                loading={profiles.isLoading || active.isLoading}
-                error={profiles.error || active.error}
+                profile={current ?? runtime.selected}
+                fallback={current ? undefined : quotaFallback(runtime)}
+                loading={profiles.isLoading || active.isLoading || (!current && runtime.loading)}
+                error={profiles.error || active.error || (current ? null : runtime.error)}
               />
               <HomeTrafficMetricsBar backend={backend} prefs={prefs.data} />
             </div>

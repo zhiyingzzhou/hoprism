@@ -145,7 +145,7 @@ test("proxy selection, single/group/provider latency, provider updates and persi
   const provider = page.locator('[data-provider="Replay provider"]');
   await page.getByRole("button", { name: "节点与健康检查" }).click();
   await provider.getByRole("button", { name: "健康检查", exact: true }).click();
-  await provider.getByRole("button", { name: "更新", exact: true }).click();
+  await provider.getByRole("button", { name: "更新订阅", exact: true }).click();
   await provider.getByRole("button", { name: /个节点$/ }).click();
   await provider.getByRole("button", { name: /^Replay A ·/ }).click();
   await expect(provider.getByRole("button", { name: /^Replay A ·/ })).toContainText("31 ms");

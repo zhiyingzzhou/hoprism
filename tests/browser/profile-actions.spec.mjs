@@ -85,7 +85,15 @@ test("marking, activation, batch and ordinary deletion are distinct", async ({
   await openPage(page, lab, "/profile");
   const writes = [];
   page.on("request", (req) => {
-    if (req.method() !== "GET") writes.push([req.method(), new URL(req.url()).pathname]);
+    const path = new URL(req.url()).pathname;
+    if (req.method() === "GET") return;
+    if (
+      path === "/api/backends/primary/core" &&
+      req.method() === "POST" &&
+      ["config", "providers", "proxies"].includes(req.postDataJSON().op)
+    )
+      return;
+    writes.push([req.method(), path]);
   });
   await title(page, "批量操作").click();
   await title(page, "选择 First").click();
@@ -158,10 +166,27 @@ test("menu dismissal, keyboard and touch entry, QR and read-only runtime viewer"
     await page.keyboard.press("Escape");
     await title(page, "Remote 菜单").tap();
   }
-  await menu.getByRole("menuitem", { name: "分享二维码" }).click();
-  await expect(modal).toHaveAccessibleName("订阅二维码");
+  const qrRead = Promise.withResolvers();
+  await page.route(
+    `**${library}/${remote.id}`,
+    async (route) => {
+      await qrRead.promise;
+      await route.continue();
+    },
+    { times: 1 },
+  );
+  let pendingQr;
+  try {
+    await menu.getByRole("menuitem", { name: "分享二维码" }).click();
+    await expect(modal).toHaveAccessibleName("订阅二维码");
+    await expect(modal.getByRole("status")).toBeVisible();
+    pendingQr = await modal.boundingBox();
+  } finally {
+    qrRead.resolve();
+  }
   const svg = modal.locator("svg:has(title)");
   await expect(svg).toBeInViewport({ ratio: 1 });
+  expect(await modal.boundingBox()).toEqual(pendingQr);
   const qr = await svg.boundingBox();
   expect(qr.width).toBe(qr.height);
   await page.keyboard.press("Escape");
@@ -169,7 +194,7 @@ test("menu dismissal, keyboard and touch entry, QR and read-only runtime viewer"
   expect((await read(page, lab.origin + path)).profile).not.toBe(remote.id);
   await btn.click();
   await expect.poll(async () => (await read(page, lab.origin + path)).profile).toBe(remote.id);
-  await title(page, "查看运行时订阅").click();
+  await title(page, "当前配置").click();
   await expect(modal.getByText("只读", { exact: true })).toBeVisible();
   await expect(modal.getByRole("textbox")).not.toBeEditable();
   await expect(modal.getByRole("button", { name: "保存", exact: true })).toHaveCount(0);

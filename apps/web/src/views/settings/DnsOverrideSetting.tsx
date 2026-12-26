@@ -150,7 +150,7 @@ export function DnsOverrideSetting() {
         </SettingItem>
       )}
       {session && (
-        <DialogFrame open onClose={close} showCloseButton={false} sheet>
+        <DialogFrame open height="workspace" onClose={close} showCloseButton={false} sheet>
           <Suspense
             fallback={
               <FormDialogContent

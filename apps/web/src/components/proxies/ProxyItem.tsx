@@ -1,9 +1,10 @@
 import { CircleCheck, Pin } from "lucide-react";
 import { memo, type Ref } from "react";
 import { DelayBadge } from "@/components/panel/DelayBadge";
+import { HelpButton } from "@/components/panel/PanelTooltip";
 import { Button } from "@/components/ui/Button";
 import { useI18n } from "@/i18n";
-import { type Latency, untested } from "@/lib/delay";
+import { failureDetails, type Latency, untested } from "@/lib/delay";
 import type { ProxyNode } from "@/lib/queries/core";
 import { cn } from "@/lib/utils";
 import { presetNodes } from "@/views/proxies/members";
@@ -53,6 +54,7 @@ export const ProxyItem = memo(function ProxyItem({
       (ambiguous ? t("ui.proxyItem.multipleSources") : t("ui.proxyItem.unresolved")),
     ...protocols.filter((protocol) => node?.[protocol]).map((protocol) => protocol.toUpperCase()),
   ];
+  const details = failureDetails(delayValue);
   const hasDelay = !isPreset && !!onDelay;
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: card container handles context menu shortcut for latency test
@@ -67,6 +69,7 @@ export const ProxyItem = memo(function ProxyItem({
       data-selected={selected || undefined}
       onContextMenu={(event) => {
         if (busy || !isTestable || delayValue.state === "testing") return;
+        if (event.target instanceof Element && event.target.closest("[data-icon-btn]")) return;
         event.preventDefault();
         onDelay?.();
       }}
@@ -79,7 +82,7 @@ export const ProxyItem = memo(function ProxyItem({
           "flex h-10 w-full min-w-0 items-center gap-2 rounded-[inherit] px-3.5 py-1.5 text-start text-inherit motion-safe:active:scale-[0.98]",
           selected && "focus-visible:outline-current",
           mini && "h-14 flex-col items-stretch justify-center gap-1",
-          hasDelay && "pr-14",
+          hasDelay && (details ? "pr-20 pointer-coarse:pr-24" : "pr-14"),
         )}
         focus="inset"
         data-member={name}
@@ -127,23 +130,28 @@ export const ProxyItem = memo(function ProxyItem({
         </span>
       )}
       {hasDelay && (
-        <DelayBadge
-          value={delayValue}
-          className={cn(
-            "the-check absolute top-1/2 right-2.5 -translate-y-1/2",
-            selected && "text-inherit focus-visible:ring-current",
+        <div className="absolute top-1/2 right-2.5 flex -translate-y-1/2 items-center gap-1">
+          <DelayBadge
+            value={delayValue}
+            className={cn(
+              "the-check pointer-coarse:min-h-9 pointer-coarse:min-w-9 justify-center",
+              selected && "text-inherit focus-visible:ring-current",
+            )}
+            action={{
+              label: t("ui.proxyItem.testAction", { name }),
+              hint: ambiguous
+                ? t("ui.proxyItem.ambiguousHint")
+                : (details ?? t("ui.proxyItem.testDelayHint")),
+              disabled: busy || !isTestable,
+              run: onDelay,
+            }}
+          />
+          {details && (
+            <HelpButton inline label={t("app.delay.details", { name })}>
+              {details}
+            </HelpButton>
           )}
-          action={{
-            label: t("ui.proxyItem.testAction", { name }),
-            hint: ambiguous
-              ? t("ui.proxyItem.ambiguousHint")
-              : "message" in delayValue
-                ? delayValue.message
-                : t("ui.proxyItem.testDelayHint"),
-            disabled: busy || !isTestable,
-            run: onDelay,
-          }}
-        />
+        </div>
       )}
     </div>
   );

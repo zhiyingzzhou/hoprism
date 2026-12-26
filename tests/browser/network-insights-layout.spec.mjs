@@ -62,17 +62,24 @@ test("diagnostic cards reflow without holes or lost details in both themes", asy
   let mode = "data";
   await page.route("**/api/backends/primary/core", async (route) => {
     const { op } = route.request().postDataJSON();
-    if (!["rules", "providers"].includes(op)) return route.continue();
+    if (!["rulesSummary", "providers"].includes(op)) return route.continue();
     if (mode === "error") return route.fulfill({ status: 502, json: { detail: problem } });
     return route.fulfill({
       json:
-        op === "rules"
+        op === "rulesSummary"
           ? {
-              rules: Array.from({ length: 7 }, (_, index) => ({
+              rulesCount: 7,
+              measuredHit: 7,
+              totalHit: 28,
+              measuredMiss: 0,
+              totalMiss: 0,
+              topMiss: [],
+              topHit: Array.from({ length: 5 }, (_, index) => ({
+                index,
                 type: "DomainSuffix",
                 payload: index === 0 ? longPayload : `example-${index}.test`,
                 proxy: "LAB",
-                extra: { hitCount: 7 - index },
+                count: 7 - index,
               })),
             }
           : {

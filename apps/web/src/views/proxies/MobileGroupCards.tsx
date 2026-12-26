@@ -132,6 +132,7 @@ export function MobileGroupCards({ ref, scroller, initialOffset, ...props }: Pro
           showCloseButton={false}
           sheet
           aria-label={group.name}
+          height="workspace"
           className="max-h-[85dvh]"
         >
           <DialogTitle asChild>

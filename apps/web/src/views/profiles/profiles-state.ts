@@ -4,6 +4,8 @@ import type { SequenceSection } from "../ProfileDialogSkeleton";
 type ProfileInput = Models["ProfileInput"];
 type Profile = Models["Profile"];
 
+export type ImportDraft = { url: string; viaProxy: boolean };
+
 export const newProfile = (): ProfileInput => ({
   name: "",
   url: "",

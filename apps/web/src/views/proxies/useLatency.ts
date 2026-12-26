@@ -2,7 +2,13 @@ import pLimit from "p-limit";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { type Backend, type Models, qc } from "@/lib/api";
 import { sourceHeaders, sourceQueryKey } from "@/lib/backend-sources";
-import { historyLatency, type Latency, latencyFailure, testingLatency } from "@/lib/delay";
+import {
+  historyLatency,
+  type Latency,
+  latencyFailure,
+  latestLatency,
+  testingLatency,
+} from "@/lib/delay";
 import { core, type Provider, type ProxyNode } from "@/lib/queries/core";
 import { tr } from "../../i18n/messages.ts";
 import { delayTarget, presetNodes, providerIndex, resolveMember } from "./members";
@@ -35,6 +41,9 @@ type Options = {
   nodes: Record<string, ProxyNode>;
   providers: Record<string, Provider>;
 };
+function lastProbe(node: ProxyNode | undefined, target: string) {
+  return (node?.extra ? node.extra[target]?.history : node?.history)?.at(-1);
+}
 function trimResults(next: Record<string, Latency>) {
   const keys = Object.keys(next);
   if (keys.length > 10000) {
@@ -77,12 +86,20 @@ export function useLatency({ backend, scope, url, timeout, groups, nodes, provid
   }, [scope]);
   function record(signal: AbortSignal, batch: Record<string, Latency>) {
     if (signal.aborted) return;
-    setResults((previous) => trimResults({ ...previous, ...batch }));
+    const checkedAt = Date.now();
+    setResults((previous) => {
+      const next = { ...previous };
+      for (const [id, value] of Object.entries(batch)) next[id] = { ...value, checkedAt };
+      return trimResults(next);
+    });
   }
   const address = useCallback(
-    ({ group, url: override }: Source) =>
-      override ?? (group ? groups[group]?.trim() || nodes[group]?.testUrl || url : url),
-    [groups, nodes, url],
+    ({ group, provider, url: override }: Source) =>
+      override ??
+      ((group && (groups[group]?.trim() || nodes[group]?.testUrl)) ||
+        (provider && providers[provider]?.testUrl) ||
+        url),
+    [groups, nodes, providers, url],
   );
   const index = useMemo(() => providerIndex(providers), [providers]);
   const member = useCallback((name: string) => resolveMember(name, nodes, index), [nodes, index]);
@@ -93,22 +110,27 @@ export function useLatency({ backend, scope, url, timeout, groups, nodes, provid
     [backend.kind, nodes],
   );
   const key = useCallback(
-    (name: string, source: Source) =>
-      `${scope}\0${source.provider ?? member(name).provider ?? ""}\0${name}\0${address(source)}`,
-    [member, address, scope],
-  );
-  const historyOf = useCallback(
-    (name: string, source: Source = {}, node = member(name).node) =>
-      historyLatency(
-        (node?.extra ? node.extra[address(source)]?.history : node?.history)?.at(-1)?.delay,
-        backend.kind,
-      ),
-    [member, address, backend.kind],
+    (name: string, source: Source, target = address(source)) => {
+      const provider =
+        source.provider ?? (nodes[name] ? nodes[name]["provider-name"] : member(name).provider);
+      return `${scope}\0${provider ?? ""}\0${name}\0${target}`;
+    },
+    [nodes, member, address, scope],
   );
   const delay = useCallback(
-    (name: string, source: Source = {}, node = member(name).node) =>
-      results[key(name, source)] ?? historyOf(name, source, node),
-    [key, results, historyOf, member],
+    (name: string, source: Source = {}, node = member(name).node): Latency => {
+      const target = address(source);
+      let sample = lastProbe(node, target);
+      // The existing proxy poll can be newer than the provider dialog's snapshot.
+      if (source.provider && nodes[name]?.["provider-name"] === source.provider) {
+        const live = lastProbe(nodes[name], target);
+        if (live && (!sample || Date.parse(live.time) > (Date.parse(sample.time) || 0)))
+          sample = live;
+      }
+      const result = latestLatency(results[key(name, source, target)], sample, backend.kind);
+      return "message" in result ? { ...result, target } : result;
+    },
+    [key, results, address, member, nodes, backend.kind],
   );
   const groupRevision = useCallback((name: string) => groupRevisions[name] ?? 0, [groupRevisions]);
   const isGroupTesting = useCallback(
@@ -143,11 +165,11 @@ export function useLatency({ backend, scope, url, timeout, groups, nodes, provid
     inFlightNodes.current.add(id);
     const token = ++nextToken.current;
     probeTokens.current.set(id, token);
-    const fallback = historyOf(name, source);
+    const previousReading = delay(name, source);
     if (!signal.aborted) {
       setResults((previous) => {
         if (probeTokens.current.get(id) !== token) return previous;
-        return trimResults({ ...previous, [id]: testingLatency(previous[id] ?? fallback) });
+        return trimResults({ ...previous, [id]: testingLatency(previousReading) });
       });
     }
     try {
@@ -174,7 +196,8 @@ export function useLatency({ backend, scope, url, timeout, groups, nodes, provid
       { entry: Latency; hadPrior: boolean; prior?: Latency }
     >();
     const memberTokens = new Map<string, number>();
-    let markedTesting = false;
+    let markedTesting = false,
+      changed = false;
     signal.throwIfAborted();
     function commitGroupBatch(batch: Record<string, Latency>, final: boolean) {
       if (signal.aborted) return;
@@ -182,9 +205,11 @@ export function useLatency({ backend, scope, url, timeout, groups, nodes, provid
       for (const [id, entry] of Object.entries(batch)) {
         if (probeTokens.current.get(id) === memberTokens.get(id)) filtered[id] = entry;
       }
-      const hasUpdates = Object.keys(filtered).length > 0;
-      if (hasUpdates) record(signal, filtered);
-      if (final && hasUpdates) {
+      if (Object.keys(filtered).length) {
+        changed = true;
+        record(signal, filtered);
+      }
+      if (final && changed) {
         setGroupRevisions((previous) => ({ ...previous, [name]: (previous[name] ?? 0) + 1 }));
       }
     }
@@ -204,7 +229,7 @@ export function useLatency({ backend, scope, url, timeout, groups, nodes, provid
         const token = ++nextToken.current;
         probeTokens.current.set(id, token);
         memberTokens.set(id, token);
-        fallbacks.set(id, historyOf(item, source));
+        fallbacks.set(id, delay(item, source));
       }
       if (!signal.aborted) {
         trimProbeTokens(probeTokens.current);
@@ -214,7 +239,7 @@ export function useLatency({ backend, scope, url, timeout, groups, nodes, provid
             if (probeTokens.current.get(id) !== memberTokens.get(id)) continue;
             const hadPrior = Object.hasOwn(previous, id);
             const prior = previous[id];
-            const entry = testingLatency(prior ?? fallback);
+            const entry = testingLatency(fallback);
             pendingEntries.set(id, { entry, hadPrior, prior });
             next[id] = entry;
           }
@@ -250,7 +275,7 @@ export function useLatency({ backend, scope, url, timeout, groups, nodes, provid
       } else {
         const targets: { key: string; name: string; provider?: string }[] = [];
         const fallbackMembers: string[] = [];
-        const targetByKey = new Map<string, string>();
+        const targetKeys = new Set<string>();
         const targetUrl = address(source);
         const timeoutMs = Math.max(1, Math.min(60000, Math.round(Number(timeout) || 10000)));
         for (const item of members) {
@@ -262,8 +287,8 @@ export function useLatency({ backend, scope, url, timeout, groups, nodes, provid
             continue;
           }
           const id = key(item, source);
-          if (!targetByKey.has(id)) {
-            targetByKey.set(id, item);
+          if (!targetKeys.has(id)) {
+            targetKeys.add(id);
             targets.push(
               provider ? { key: id, name: item, provider } : { key: id, name: targetName },
             );
@@ -300,7 +325,8 @@ export function useLatency({ backend, scope, url, timeout, groups, nodes, provid
           );
         };
 
-        let streamed = false;
+        let streamed = false,
+          interrupted = false;
         if (targets.length > 0 && typeof fetch === "function") {
           try {
             const headers: Record<string, string> = {
@@ -370,24 +396,21 @@ export function useLatency({ backend, scope, url, timeout, groups, nodes, provid
               }
               buf += decoder.decode();
               if (buf.trim()) consumeLine(buf);
-              for (const [id] of targetByKey) {
-                if (!Object.hasOwn(updates, id)) {
-                  updates[id] = { state: "error", message: tr("proxyView.latencyMissingResult") };
-                }
-              }
             }
-          } catch (error) {
+          } catch {
             if (signal.aborted) return;
-            if (streamed) throw error;
+            // Never replay a partially received batch as single requests.
+            interrupted = streamed;
           }
         }
-        if (streamed) {
-          if (fallbackMembers.length > 0) await runFallback(fallbackMembers);
-        } else {
-          await runFallback(members);
+        if (!interrupted) await runFallback(streamed ? fallbackMembers : members);
+        for (const id of memberTokens.keys()) {
+          if (Object.hasOwn(updates, id)) continue;
+          updates[id] = { state: "error", message: tr("proxyView.latencyMissingResult") };
+          pendingDelta[id] = updates[id];
         }
-        commitGroupBatch(updates, true);
-        if (!signal.aborted)
+        commitGroupBatch(pendingDelta, true);
+        if (!signal.aborted && !interrupted)
           await qc.invalidateQueries({ queryKey: sourceQueryKey("core", backend, "proxies") });
       }
       if (signal.aborted) return;

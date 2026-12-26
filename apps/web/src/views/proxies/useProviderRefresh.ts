@@ -1,7 +1,7 @@
 import pLimit from "p-limit";
 import { useRef, useState } from "react";
 import { qc } from "@/lib/api";
-import { sourceQueryKey } from "@/lib/backend-sources";
+import { sourceKey, sourceQueryKey } from "@/lib/backend-sources";
 import { useApp } from "@/lib/queries/context";
 import { core, invalidateExitIp } from "@/lib/queries/core";
 import { useMountedRef, useViewSignal } from "@/lib/useRequestController";
@@ -10,11 +10,11 @@ import { tr } from "../../i18n/messages.ts";
 export function useProviderRefresh(kind: "proxy" | "rule") {
   const { backend, notice } = useApp();
   const mounted = useMountedRef();
-  const viewSignal = useViewSignal(backend.sourceVersion);
+  const viewSignal = useViewSignal(sourceKey(backend));
   const pending = useRef(new Set<string>()),
     [busy, setBusy] = useState<ReadonlySet<string>>(new Set());
   const [limit] = useState(() => pLimit(3));
-  async function update(names: string[]) {
+  async function update(names: string[], operation: "reload" | "update" = "update") {
     const signal = viewSignal();
     const targets = [...new Set(names)].filter((name) => !pending.current.has(name));
     if (!targets.length) return;
@@ -23,31 +23,28 @@ export function useProviderRefresh(kind: "proxy" | "rule") {
     const result = await Promise.allSettled(
       targets.map((name) =>
         limit(async () => {
-          try {
-            signal.throwIfAborted();
-            await core(
-              backend,
-              kind === "rule" ? "refreshRuleProvider" : "refreshProvider",
-              {
-                name,
-              },
-              signal,
-            );
-          } finally {
-            pending.current.delete(name);
-            if (mounted.current) setBusy(new Set(pending.current));
-          }
+          signal.throwIfAborted();
+          await core(
+            backend,
+            kind === "rule" ? "refreshRuleProvider" : "refreshProvider",
+            { name },
+            signal,
+          );
         }),
       ),
     );
     if (signal.aborted) return;
-    await Promise.all(
-      (kind === "rule" ? ["rules", "ruleProviders"] : ["proxies", "providers"]).map((key) =>
-        qc.invalidateQueries({
-          queryKey: sourceQueryKey("core", backend, key),
-        }),
+    const keys = kind === "rule" ? ["rules", "ruleProviders"] : ["proxies", "providers"];
+    const refreshed = await Promise.allSettled(
+      keys.map((key) =>
+        qc.invalidateQueries(
+          { queryKey: sourceQueryKey("core", backend, key) },
+          { throwOnError: true },
+        ),
       ),
     );
+    for (const name of targets) pending.current.delete(name);
+    if (mounted.current) setBusy(new Set(pending.current));
     if (signal.aborted) return;
     if (result.some((item) => item.status === "fulfilled")) {
       void invalidateExitIp(backend);
@@ -66,6 +63,9 @@ export function useProviderRefresh(kind: "proxy" | "rule") {
         : [],
     );
     if (failures.length) notice(failures.join(tr("proxyView.providerRefreshSeparator")), "error");
+    else if (refreshed.some((item) => item.status === "rejected"))
+      notice(tr("sources.recheck"), "warning");
+    else if (operation === "reload") notice(tr("sources.reloaded"));
     else
       notice(
         tr(kind === "rule" ? "proxyView.ruleProvidersUpdated" : "proxyView.proxyProvidersUpdated"),

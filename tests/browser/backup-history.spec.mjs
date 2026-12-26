@@ -34,7 +34,15 @@ test("backup history paginates local files, separates WebDAV and published revis
   await expect(records).toHaveCount(1);
   await expect(records).toContainText(ids[0]);
   const confirm = page.getByRole("dialog", { name: "删除备份" });
-  await records.getByRole("button", { name: "删除备份" }).click();
+  const remove = records.getByRole("button", { name: "删除备份" });
+  await remove.focus();
+  await remove.press("Enter");
+  await expect(confirm).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(confirm).toHaveCount(0);
+  await expect(remove).toBeFocused();
+  await expect(records).toContainText(ids[0]);
+  await remove.click();
   await confirm.getByRole("button", { name: "取消" }).click();
   await expect(records).toHaveCount(1);
   await history.getByRole("button", { name: "WebDAV 备份" }).click();
@@ -44,7 +52,7 @@ test("backup history paginates local files, separates WebDAV and published revis
   await history.getByRole("button", { name: "本地备份" }).click();
   await expect(records).toHaveCount(8);
   await history.getByRole("button", { name: "下一页" }).click();
-  await records.getByRole("button", { name: "删除备份" }).click();
+  await remove.click();
   await confirm.getByRole("button", { name: "确认" }).click();
   await expect(records).toHaveCount(8);
   await expect(history.getByRole("button", { name: "下一页" })).toHaveCount(0);

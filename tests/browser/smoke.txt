@@ -5,6 +5,7 @@ panel-workflows.spec.mjs
 profile-lifecycle.spec.mjs
 subscription-source.spec.mjs
 subscription-quota.spec.mjs
+runtime-sources.spec.mjs
 proxy-groups.spec.mjs
 chains.spec.mjs
 dns-override.spec.mjs

@@ -33,8 +33,11 @@ import { subscriptionQuota } from "@/lib/subscription-quota";
 import { safeHttpUrl } from "@/lib/utils";
 import { HomeFacts } from "./HomeFacts";
 import { HomeProfileShape } from "./HomeSkeletons";
+import { RuntimeCards } from "./profiles/RuntimeCards";
+import type { RuntimeSources } from "./proxies/useRuntimeSources";
 
 type Props = {
+  runtime: RuntimeSources;
   current?: Profile;
   hasProfiles: boolean;
   syncStatus?: string;
@@ -42,12 +45,20 @@ type Props = {
   error: Error | null;
 };
 
-export function HomeProfileCard({ current, hasProfiles, syncStatus, loading, error }: Props) {
+export function HomeProfileCard({
+  runtime,
+  current,
+  hasProfiles,
+  syncStatus,
+  loading,
+  error,
+}: Props) {
   const { t } = useI18n();
   const action = useAction();
   const home = safeHttpUrl(current?.home);
   const usage = current?.usage;
   const { backend } = useApp();
+  const warning = backend.managed && publicationWarning(syncStatus);
   const { canOperate } = usePermissions();
   const canOp = canOperate(backend.id);
   const refresh = () =>
@@ -192,24 +203,36 @@ export function HomeProfileCard({ current, hasProfiles, syncStatus, loading, err
             </div>
           )}
         </>
-      ) : error ? null : loading ? (
+      ) : loading ? (
         <LoadingSkeleton kind="form" label={t("home.profile.loading")}>
           <HomeProfileShape />
         </LoadingSkeleton>
       ) : (
-        <Button asChild variant="plain" className="home-profile-empty">
-          <Link to="/profile" aria-label={t("home.profile.viewProfilesAria")}>
-            <Empty
-              size="compact"
-              icon={<Layers2 className="text-primary-text" />}
-              description={t("home.profile.goProfiles")}
-              className="p-0"
-            >
-              {(backend.managed && publicationWarning(syncStatus)) ||
-                (hasProfiles ? t("home.profile.noneActive") : t("home.profile.noneImported"))}
-            </Empty>
-          </Link>
-        </Button>
+        <>
+          {warning && (
+            <p role="status" className="mb-2 text-xs text-warning-foreground">
+              {warning}
+            </p>
+          )}
+          <RuntimeCards runtime={runtime} home>
+            {!error && (
+              <Button asChild variant="plain" className="home-profile-empty">
+                <Link to="/profile" aria-label={t("home.profile.viewProfilesAria")}>
+                  <Empty
+                    size="compact"
+                    icon={<Layers2 className="text-primary-text" />}
+                    description={t("home.profile.goProfiles")}
+                    className="p-0"
+                  >
+                    {warning
+                      ? t("home.profile.manage")
+                      : t(hasProfiles ? "home.profile.noneActive" : "home.profile.noneImported")}
+                  </Empty>
+                </Link>
+              </Button>
+            )}
+          </RuntimeCards>
+        </>
       )}
     </Panel>
   );

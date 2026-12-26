@@ -4,47 +4,29 @@ import type { ComponentProps } from "react";
 import { useI18n } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { IconBtn } from "./Button";
-import { DialogClose, DialogDescription, DialogFrame, DialogTitle } from "./Dialog";
+import { DialogClose, DialogDescription, DialogTitle } from "./Dialog";
 import { Input } from "./Input";
 
-type CommandDialogProps = {
-  open?: boolean;
-  onOpenChange?: (open: boolean) => void;
-  label: string;
-  description: string;
-  returnFocusTo?: ComponentProps<typeof DialogFrame>["returnFocusTo"];
-  onCloseAutoFocus?: ComponentProps<typeof DialogFrame>["onCloseAutoFocus"];
-  children: React.ReactNode;
-};
-
-export function CommandDialog({
-  open = false,
-  onOpenChange,
+export function CommandContent({
   label,
   description,
   children,
-  returnFocusTo,
-  onCloseAutoFocus,
-}: CommandDialogProps) {
+}: {
+  label: string;
+  description: string;
+  children: React.ReactNode;
+}) {
   return (
-    <DialogFrame
-      open={open}
-      onClose={() => onOpenChange?.(false)}
-      sheet={false}
-      showCloseButton={false}
-      className="gap-0 overflow-hidden p-0"
-      returnFocusTo={returnFocusTo}
-      onCloseAutoFocus={onCloseAutoFocus}
-    >
+    <>
       <DialogTitle className="sr-only">{label}</DialogTitle>
       <DialogDescription className="sr-only">{description}</DialogDescription>
       <Command
         label={label}
-        className="flex w-full flex-col overflow-hidden bg-popover text-popover-foreground"
+        className="flex min-h-0 w-full flex-1 flex-col overflow-hidden bg-popover text-popover-foreground"
       >
         {children}
       </Command>
-    </DialogFrame>
+    </>
   );
 }
 
@@ -54,7 +36,7 @@ export function CommandInput(props: ComponentProps<typeof Command.Input>) {
     <div className="flex items-center gap-2 px-3 py-2">
       <div className="input-shell field-surface flex h-10 min-w-0 flex-1 items-center gap-2 rounded-full px-3">
         <Search className="size-4 shrink-0 text-muted-foreground" aria-hidden />
-        <Command.Input {...props} asChild>
+        <Command.Input autoFocus {...props} asChild>
           <Input variant="inline" />
         </Command.Input>
       </div>
@@ -71,7 +53,7 @@ export function CommandList(props: ComponentProps<typeof Command.List>) {
   return (
     <Command.List
       {...props}
-      className={cn("max-h-[min(300px,50dvh)] overflow-x-hidden overflow-y-auto", props.className)}
+      className={cn("min-h-0 flex-1 overflow-x-hidden overflow-y-auto", props.className)}
     />
   );
 }

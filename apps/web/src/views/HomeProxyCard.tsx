@@ -13,7 +13,7 @@ import { type Latency, latencyLabel, latencyTone } from "@/lib/delay";
 import { readDeviceSetting, useDeviceSetting } from "@/lib/device-settings";
 import { usePermissions } from "@/lib/permissions";
 import { useAction, useApp } from "@/lib/queries/context";
-import { type Provider, type ProxyNode, useCore } from "@/lib/queries/core";
+import type { Provider, ProxyNode } from "@/lib/queries/core";
 import { HomeProxyShape } from "./HomeSkeletons";
 import { applyDelaySnapshot, createDelaySnapshot, type DelaySnapshot } from "./proxies/delay-order";
 import { canSelect, sortedMembers } from "./proxies/group-model";
@@ -22,7 +22,6 @@ import { useGroupSelection } from "./proxies/useGroupSelection";
 import { useLatency, useProbeSettings } from "./proxies/useLatency";
 
 const sorts = ["original", "delay", "name"] as const;
-const emptyProviders: Record<string, Provider> = {};
 const sortKey = "hoprism.home.proxy.sort";
 function DelayChip({ reading, banner }: { reading: Latency; banner?: boolean }) {
   const { t } = useI18n();
@@ -45,6 +44,7 @@ function savedSort() {
 }
 export function HomeProxyCard({
   nodes,
+  providers,
   group,
   chooseGroup,
   mode,
@@ -54,6 +54,7 @@ export function HomeProxyCard({
   error,
 }: {
   nodes: Record<string, ProxyNode>;
+  providers: Record<string, Provider>;
   group?: ProxyNode;
   chooseGroup: (group: string) => void;
   mode: string;
@@ -68,18 +69,13 @@ export function HomeProxyCard({
     canOp = canOperate(backend.id),
     action = useAction(),
     [sort, changeSort] = useDeviceSetting(sortKey, savedSort, notice);
-  const providers = useCore<{ providers: Record<string, Provider> }>(
-      "providers",
-      false,
-      backend.kind === "mihomo" || backend.kind === "smart" || backend.kind === "refind",
-    ),
-    preset = useProbeSettings(settings, scope),
+  const preset = useProbeSettings(settings, scope),
     latency = useLatency({
       backend,
       scope,
       ...preset,
       nodes,
-      providers: providers.data?.providers ?? emptyProviders,
+      providers,
     });
   const select = useGroupSelection(backend, scope, settings.auto_close_connection === true),
     direct = mode === "direct",

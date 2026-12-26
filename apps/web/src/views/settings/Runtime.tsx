@@ -1,9 +1,8 @@
 import { LoaderCircle } from "lucide-react";
-import { lazy, useState } from "react";
+import { useState } from "react";
 import { Link } from "react-router-dom";
 import { useConfirmation } from "@/components/Confirmation";
 import { LoadingSkeleton } from "@/components/LoadingSkeleton";
-import { PageLoader } from "@/components/PageLoader";
 import { Issue } from "@/components/panel/Empty";
 import { Field } from "@/components/panel/Field";
 import { Panel } from "@/components/panel/Panel";
@@ -25,12 +24,11 @@ import {
   useCore,
 } from "@/lib/queries/core";
 import { useSettings } from "@/lib/queries/settings";
+import { ClashCoreDialog } from "@/views/settings/dialogs";
 import TunControl from "../TunControl";
 import { anchor, available, logLevels, maintenanceCommands, ports, runtimeFlags } from "./catalog";
 import { RuntimePanelSkeleton, SettingsVersionSkeleton } from "./SettingsSkeleton";
 import { useSettingFocus } from "./useSettingFocus";
-
-const ClashCoreDialog = lazy(() => import("./ClashCoreDialog"));
 
 type Config = Partial<
   Record<(typeof ports)[number]["key"], number> &
@@ -54,7 +52,7 @@ export default function Runtime() {
     30_000,
     backend.kind === "dae",
   );
-  const [edited, setEdited] = useState<Record<string, string>>({}),
+  const [edited, setEdited] = useState<Record<string, { value: string; invalid: boolean }>>({}),
     [coreDialogOpen, setCoreDialogOpen] = useState(false),
     [runningCommand, setRunningCommand] = useState<string | null>(null);
   useSettingFocus(
@@ -114,9 +112,26 @@ export default function Runtime() {
       success: t("cfg.runtimeUpdated"),
     });
   }
-  const invalidPort = Object.values(edited).some(
-    (input) => !/^\d+$/.test(input) || Number(input) > 65535,
-  );
+  const fields = ports
+    .filter(({ key }) => data[key] != null)
+    .map(({ key, label }) => {
+      const value = edited[key]?.value ?? String(data[key] || "");
+      const port = Number(value);
+      return { key, label, value, port, changed: port !== data[key] };
+    });
+  const changes = fields.filter((field) => field.changed);
+  const portFields = fields.map((field) => {
+    const conflict =
+      field.changed && field.port > 0
+        ? fields.find((other) => other.key !== field.key && other.port === field.port)
+        : undefined;
+    const error = edited[field.key]?.invalid
+      ? t("cfg.invalidPortRange")
+      : conflict
+        ? t("cfg.portConflict", { name: conflict.label })
+        : undefined;
+    return { ...field, error };
+  });
   const logLevel = data["log-level"] === "warn" ? "warning" : data["log-level"];
   return (
     <>
@@ -202,52 +217,41 @@ export default function Runtime() {
             )}
             <TunControl />
             <div className="form-grid" id={anchor("ports")} tabIndex={-1}>
-              {ports
-                .filter(({ key }) => data[key] != null)
-                .map(({ key, label }) => {
-                  const editedValue = edited[key];
-                  const invalid =
-                    editedValue !== undefined &&
-                    (!/^\d+$/.test(editedValue) || Number(editedValue) > 65535);
-                  return (
-                    <Field
-                      key={key}
-                      label={label}
-                      layout="stacked"
-                      error={invalid ? t("cfg.invalidPortRange") : undefined}
-                    >
-                      <Input
-                        type="number"
-                        min={0}
-                        max={65535}
-                        value={editedValue ?? data[key] ?? 0}
-                        onChange={(event) => {
-                          const input = event.target.value;
-                          const original = String(data[key] ?? 0);
-                          setEdited((current) => {
-                            if (input === original) {
-                              const { [key]: _discarded, ...rest } = current;
-                              return rest;
-                            }
-                            return { ...current, [key]: input };
-                          });
-                        }}
-                      />
-                    </Field>
-                  );
-                })}
+              {portFields.map(({ key, label, value, error }) => (
+                <Field key={key} label={label} layout="stacked" error={error}>
+                  <Input
+                    type="number"
+                    min={0}
+                    max={65535}
+                    placeholder={t("cfg.portDisabled")}
+                    value={value}
+                    disabled={action.isPending}
+                    onChange={({ currentTarget }) => {
+                      const { value, validity } = currentTarget;
+                      const invalid = !validity.valid || !/^\d*$/.test(value);
+                      setEdited((current) => {
+                        const next = { ...current };
+                        if (!invalid && Number(value) === data[key]) delete next[key];
+                        else next[key] = { value: value === "0" ? "" : value, invalid };
+                        return next;
+                      });
+                    }}
+                  />
+                </Field>
+              ))}
             </div>
+            <p className="text-xs text-muted-foreground">{t("cfg.portHint")}</p>
             <Button
               variant="outline"
               disabled={
-                !Object.keys(edited).length || invalidPort || config.isError || action.isPending
+                !changes.length ||
+                portFields.some((field) => field.error) ||
+                config.isError ||
+                action.isPending
               }
               onClick={() =>
-                save(
-                  Object.fromEntries(
-                    Object.entries(edited).map(([key, value]) => [key, Number(value)]),
-                  ),
-                  () => setEdited({}),
+                save(Object.fromEntries(changes.map(({ key, port }) => [key, port])), () =>
+                  setEdited({}),
                 )
               }
             >
@@ -300,11 +304,7 @@ export default function Runtime() {
           </p>
         </Panel>
       )}
-      {coreDialogOpen && (
-        <PageLoader fallback={null}>
-          <ClashCoreDialog close={() => setCoreDialogOpen(false)} />
-        </PageLoader>
-      )}
+      {coreDialogOpen && <ClashCoreDialog close={() => setCoreDialogOpen(false)} />}
     </>
   );
 }

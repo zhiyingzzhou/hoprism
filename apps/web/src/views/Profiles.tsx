@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { FileCode2, FileText, Flame, RefreshCw, RotateCcw, Square } from "lucide-react";
+import { FileText, Flame, RefreshCw, RotateCcw, Square } from "lucide-react";
 import { useState } from "react";
 import { BasePage, PageToolbar } from "@/components/layout/BasePage";
 import { Issue } from "@/components/panel/Empty";
@@ -22,7 +22,6 @@ import {
   useProfiles,
   useStateInfo,
 } from "@/lib/queries/profiles";
-import { useMountedRef } from "@/lib/useRequestController";
 import { safeHttpUrl } from "@/lib/utils";
 import { BaselineDialog } from "./BaselineDialog";
 import { ProfileDialog, type ProfileDialogRequest } from "./ProfileDialog";
@@ -42,15 +41,12 @@ import { runtimeProfileDialog } from "./RuntimeProfile";
 import "./profile-library.css";
 
 export default function Profiles() {
-  const mounted = useMountedRef();
   const [dialog, setDialog] = useState<ProfileDialogRequest | null>(null);
   const closeDialog = () => setDialog(null);
   const [consoleOpen, setConsoleOpen] = useState(false);
   const [batch, setBatch] = useState(false);
   const [selected, setSelected] = useState<string[]>([]);
   const [remove, setRemove] = useState<string[]>([]);
-  const [baselineDialogMode, setBaselineDialogMode] = useState<"initial" | "update" | null>(null);
-  const [pendingActivationId, setPendingActivationId] = useState<string | null>(null);
 
   const { t } = useI18n();
   const { backend, notice } = useApp();
@@ -112,17 +108,10 @@ export default function Profiles() {
     notice,
     setError: actions.setError,
     lock: actions.lock,
-    onBaselineRequired: (id) => {
-      setPendingActivationId(id);
-      setBaselineDialogMode("initial");
-    },
   });
 
   const toggle = (id: string) => setSelected((old) => toggleSelectedId(old, id));
   const allMarked = areAllSelected(docs, selected);
-  const chooseOrPromptBaseline = (id: string, force = false) => {
-    activation.choose(id, force);
-  };
   const restorePublished = () => {
     void actions.run(async () => {
       try {
@@ -187,7 +176,7 @@ export default function Profiles() {
       ...homeAction,
       {
         label: t("profileView.actionUse"),
-        run: () => chooseOrPromptBaseline(item.id, true),
+        run: () => activation.choose(item.id, true),
         disabled: !backend.managed,
       },
       {
@@ -270,28 +259,9 @@ export default function Profiles() {
                   disabled:
                     !canOp || !docs.some((item) => item.remote && !actions.refreshing.has(item.id)),
                 },
-                ...(backend.managed &&
-                (!state.data?.hasBaseline ||
-                  state.data?.syncStatus === "drifted" ||
-                  state.data?.revertedToBaseline)
-                  ? [
-                      {
-                        key: "baseline",
-                        label: state.data?.hasBaseline
-                          ? t("baseline.titleUpdate")
-                          : t("baseline.titleInitial"),
-                        icon: FileCode2,
-                        handler: () => {
-                          setPendingActivationId(null);
-                          setBaselineDialogMode(state.data?.hasBaseline ? "update" : "initial");
-                        },
-                        disabled: !canOp || !state.data?.version,
-                      },
-                    ]
-                  : []),
                 {
                   key: "runtime",
-                  label: t("profileView.viewRuntime"),
+                  label: t("cfg.labelRuntimeProfile"),
                   icon: FileText,
                   handler: () => setDialog(runtimeProfileDialog(backend, closeDialog)),
                   disabled: !backend.managed,
@@ -340,21 +310,11 @@ export default function Profiles() {
     >
       {canOp && (
         <ProfileImportBar
-          url={actions.url}
+          draft={actions.draft}
           busy={actions.busy}
           importing={actions.importing}
-          change={actions.setDraftUrl}
+          change={actions.changeImport}
           submit={actions.importUrl}
-          paste={() =>
-            void actions.run(async () => {
-              try {
-                const text = await navigator.clipboard.readText();
-                if (text) actions.setDraftUrl(text);
-              } catch {
-                throw Error(t("profileView.clipboardDenied"));
-              }
-            })
-          }
           create={actions.openCreateDialog}
         />
       )}
@@ -390,10 +350,7 @@ export default function Profiles() {
               variant="link"
               size="xs"
               disabled={actions.busy || !state.data?.version}
-              onClick={() => {
-                setPendingActivationId(null);
-                setBaselineDialogMode("update");
-              }}
+              onClick={() => activation.setBaseline({ mode: "update" })}
             >
               {t("baseline.titleUpdate")}
             </Button>
@@ -424,7 +381,9 @@ export default function Profiles() {
       {!backend.managed && <UnmanagedProfileNote />}
       <ProfileGrid
         docs={docs}
-        loading={profiles.isLoading}
+        loading={profiles.isLoading || (!docs.length && state.isLoading)}
+        group={state.data?.group}
+        failed={Boolean(profiles.error || state.error)}
         current={current}
         batch={batch}
         selected={selected}
@@ -433,7 +392,7 @@ export default function Profiles() {
         hasConsoleError={Boolean(scriptLog.data?.some((entry) => entry.level === "error"))}
         menuFor={menuFor}
         reorder={actions.reorderProfiles}
-        choose={(id) => chooseOrPromptBaseline(id)}
+        choose={activation.choose}
         toggle={toggle}
         refreshOne={(id) => actions.refreshOne(id)}
         globalEditor={actions.globalEditor}
@@ -441,31 +400,13 @@ export default function Profiles() {
         canOperate={canOp}
       />
       {dialog && <ProfileDialog request={dialog} close={closeDialog} />}
-      {baselineDialogMode && (
+      {activation.baseline && (
         <BaselineDialog
           open
-          mode={baselineDialogMode}
+          mode={activation.baseline.mode}
           version={state.data?.version}
-          successNotice={
-            pendingActivationId ? t("profileView.baselineSavedReady") : t("baseline.savedNotice")
-          }
-          onClose={() => {
-            setBaselineDialogMode(null);
-            setPendingActivationId(null);
-          }}
-          onSaved={() => {
-            const nextId = pendingActivationId;
-            setPendingActivationId(null);
-            void changed()
-              .then(() => {
-                if (nextId && mounted.current) activation.choose(nextId, true);
-              })
-              .catch((problem: unknown) => {
-                if (mounted.current) {
-                  notice(problem instanceof Error ? problem.message : String(problem), "error");
-                }
-              });
-          }}
+          onClose={() => activation.setBaseline(null)}
+          onSaved={activation.resumeAfterBaseline}
         />
       )}
       {activation.diffTarget &&

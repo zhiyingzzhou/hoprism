@@ -119,11 +119,10 @@ export function PanelTooltip({ id }: { id?: string }) {
       hide();
     };
     const onFocusIn = (event: FocusEvent) => {
-      const node =
-        event.target instanceof HTMLElement
-          ? event.target.closest<HTMLElement>("[data-tooltip-content]")
-          : null;
-      if (node?.matches(":focus-visible") && !node.closest('[data-slot="tooltip-trigger"]')) {
+      const target = event.target;
+      if (!(target instanceof HTMLElement) || !target.matches(":focus-visible")) return;
+      const node = target.closest<HTMLElement>("[data-tooltip-content]");
+      if (node && !node.closest('[data-slot="tooltip-trigger"]')) {
         scheduleShow(node, 0);
       }
     };
@@ -215,7 +214,15 @@ export function PanelTooltip({ id }: { id?: string }) {
   );
 }
 
-export function HelpButton({ label, children }: { label: string; children: string }) {
+export function HelpButton({
+  label,
+  children,
+  inline,
+}: {
+  label: string;
+  children: string;
+  inline?: boolean;
+}) {
   const [open, setOpen] = useState(false);
   const pinnedRef = useRef(false);
   const wasPinnedOnDownRef = useRef(false);
@@ -307,6 +314,8 @@ export function HelpButton({ label, children }: { label: string; children: strin
         <IconBtn
           ref={triggerRef}
           bare
+          size={inline ? "inline" : "compact"}
+          className={inline ? "text-inherit" : undefined}
           label={label}
           tooltip={false}
           onPointerEnter={(event) => {

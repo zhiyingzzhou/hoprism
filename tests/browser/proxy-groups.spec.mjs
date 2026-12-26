@@ -81,7 +81,21 @@ test.describe("real group controls", () => {
       "过滤节点",
     ])
       await expect(automatic.getByRole("button", { name, exact: true })).toBeVisible();
-    await automatic.getByRole("button", { name: "自动选择", exact: true }).click();
+    const groupToggle = automatic.getByRole("button", { name: "自动选择", exact: true });
+    const blank = await automatic.evaluate((head) => {
+      const row = head.getBoundingClientRect();
+      const title = head.querySelector(".proxy-group-label").getBoundingClientRect();
+      const tools = head.querySelector(".proxy-header-tools button").getBoundingClientRect();
+      const arrow = head.lastElementChild.getBoundingClientRect();
+      const end = tools.top >= title.bottom ? arrow.left : tools.left;
+      return { x: (title.right + end) / 2 - row.left, y: title.top + title.height / 2 - row.top };
+    });
+    for (const open of [true, false]) {
+      if (info.project.name === "mobile") await automatic.tap({ position: blank });
+      else await automatic.click({ position: blank });
+      await expect(groupToggle).toHaveAttribute("aria-expanded", String(open));
+    }
+    await groupToggle.click();
     const choice = members(page, "自动选择").nth(1),
       name = await choice.getAttribute("data-member");
     await choice.click();

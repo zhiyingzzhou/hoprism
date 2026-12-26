@@ -935,6 +935,12 @@ test("copy follows the live mixed-port and reports closure with other listeners 
   expect(await copiedCommands(page)).toEqual([command]);
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(page).toHaveURL(`${lab.origin}/settings`);
+  await page.reload();
+  const summary = page.getByRole("button", { name: "端口设置", exact: true });
+  await expect(summary).toHaveText("HTTP 端口 17891");
+  await summary.click();
+  await expect(page.getByRole("spinbutton", { name: "混合代理端口" })).toHaveValue("");
+  await expect(page.getByRole("spinbutton", { name: "HTTP(S) 代理端口" })).toHaveValue("17891");
 });
 
 test("headless Chromium copies with clipboard permission and reports a native policy denial", async ({
@@ -988,4 +994,29 @@ test("headless Chromium copies with clipboard permission and reports a native po
   expect(await clipboardText()).toBe(proxyEnv("powershell", address));
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(page).toHaveURL(settings);
+});
+
+test("PAC previews separate HTTP and SOCKS listeners without inventing a mixed listener", async ({
+  page,
+  lab,
+}) => {
+  await openPage(page, lab, "/settings");
+  const dialog = pacDialog(page);
+  for (const [port, address, directive] of [
+    [17891, "http://127.0.0.1:17891", "PROXY 127.0.0.1:17891"],
+    [0, "socks5://127.0.0.1:17892", "SOCKS5 127.0.0.1:17892"],
+  ]) {
+    const updated = await page.request.post(`${lab.origin}/api/backends/primary/core`, {
+      headers: lab.sourceHeaders,
+      data: { op: "patch", body: { "mixed-port": 0, port, "socks-port": 17892 } },
+    });
+    expect(updated.ok(), await updated.text()).toBe(true);
+    await openPAC(page);
+    await expect(dialog.getByRole("textbox", { name: "PAC 代理地址" })).toHaveValue(address);
+    await dialog.getByRole("button", { name: "预览 PAC" }).click();
+    const preview = dialog.getByRole("textbox", { name: "PAC 预览脚本" });
+    await expect(preview).toHaveValue(defaultPAC(directive));
+    await expect(preview).toBeInViewport({ ratio: 1 });
+    await dialog.getByRole("button", { name: "取消", exact: true }).click();
+  }
 });

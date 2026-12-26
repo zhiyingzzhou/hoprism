@@ -105,7 +105,8 @@ if (alternate) {
         after.id === before.id && after.sourceVersion === before.sourceVersion,
         "Deploy and rollback must preserve the selected backend binding",
       ).toBe(true);
-      const servedHTML = await (await context.request.get(route)).text();
+      const served = await context.request.get(route);
+      const servedHTML = await served.text();
       expect(servedHTML.match(/<head>[\s\S]*?<\/head>/)?.[0]).toBe(
         newHTML.match(/<head>[\s\S]*?<\/head>/)?.[0],
       );
@@ -126,7 +127,14 @@ if (alternate) {
         next = await context.newPage();
         navigation = await next.goto(route);
         expect(navigation.fromServiceWorker()).toBe(true);
-        expect(await navigation.text()).toBe(servedHTML);
+        // Firefox's protocol tries to decompress a worker's decoded gzip body twice.
+        if (browserName === "firefox" && navigation.headers()["content-encoding"] === "gzip") {
+          expect(served.headers().etag).toBeTruthy();
+          expect(navigation.headers().etag).toBe(served.headers().etag);
+          expect(servedHTML).toContain(`src="${await entry(next)}"`);
+        } else {
+          expect(await navigation.text()).toBe(servedHTML);
+        }
         await expect(next.getByRole("textbox", input)).toBeVisible();
         await expect(previousTab.getByRole("textbox", input)).toBeVisible();
         if (browserName === "chromium") {
@@ -167,7 +175,11 @@ if (alternate) {
       expect(await reopened.evaluate(() => navigator.onLine)).toBe(false);
       const offline = await reopened.goto(route);
       expect(offline.fromServiceWorker()).toBe(true);
-      expect(await offline.text()).toBe(await readFile(join(webBuild, "offline.html"), "utf8"));
+      const offlineHTML =
+        browserName === "firefox" && offline.headers()["content-encoding"] === "gzip"
+          ? await reopened.evaluate(async () => (await caches.match("/offline.html")).text())
+          : await offline.text();
+      expect(offlineHTML).toBe(await readFile(join(webBuild, "offline.html"), "utf8"));
       const newCaches = await reopened.evaluate(() => caches.keys());
       expect(oldCaches).toHaveLength(1);
       expect(newCaches).toHaveLength(1);

@@ -14,6 +14,7 @@ export const coreZh = {
   "app.device.saveDenied": "浏览器不允许保存此设备的显示偏好。",
 
   // Delay & Latency
+  "app.delay.details": "查看 {name} 的测速详情",
   "app.delay.noHistoryReason": "上一次检查未获得延迟，内核历史没有记录原因。",
   "app.delay.probeIncomplete": "测速请求未完成。",
   "app.delay.failed": "失败",
@@ -270,7 +271,7 @@ export const coreZh = {
   "ui.profiles.globalMerge": "全局扩展覆写配置",
   "ui.profiles.scriptLabel": "脚本",
   "ui.profiles.globalScript": "全局扩展脚本",
-  "ui.profiles.appliesToAll": "作用于所有订阅",
+  "ui.profiles.appliesToAll": "对面板订阅生效",
   "ui.profiles.updatedAgo": "更新于 {time}",
   "ui.profiles.autoUpdateDisabled": "自动更新已禁用",
   "ui.profiles.notScheduled": "没有计划",
@@ -393,6 +394,7 @@ export const coreZh = {
   "ui.combobox.multiPlaceholder": "选择或搜索",
   "ui.combobox.searchPlaceholder": "搜索…",
   "ui.combobox.clear": "清除选择",
+  "ui.dialog.loadFailed": "加载失败，请重试。",
   "ui.dialog.close": "关闭对话框",
   "ui.dialog.formTitle": "表单对话框",
 } as const;

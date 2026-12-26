@@ -3,6 +3,7 @@ import { lazy, useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { Link, Navigate, Route, Routes } from "react-router-dom";
 import { ConfirmationProvider } from "@/components/Confirmation";
+import { lazyDialog } from "@/components/LazyDialog";
 import { BasePage } from "@/components/layout/BasePage";
 import { LayoutSidebar } from "@/components/layout/LayoutSidebar";
 import { LayoutTools } from "@/components/layout/LayoutTools";
@@ -19,12 +20,18 @@ import { dismissNotice, useToast } from "@/lib/toast-store";
 import { renderConsoleGateway } from "@/shell/ConsoleGateways";
 import { useConsoleController, useConsoleSession } from "@/shell/useConsoleController";
 
-const AccountDialog = lazy(() =>
-  import("./views/AccountDialog").then((m) => ({ default: m.AccountDialog })),
-);
+const AccountDialog = lazyDialog(() => import("@/views/AccountDialog"), {
+  title: "account.title",
+  height: "workspace",
+});
 
 const PageSwipe = lazy(() => import("./lib/PageSwipe"));
-const CommandMenu = lazy(() => import("@/components/layout/CommandMenu"));
+const CommandMenu = lazyDialog(() => import("@/components/layout/CommandMenu"), {
+  title: "ui.command.title",
+  height: "command",
+  className: "gap-0 p-0",
+  showCloseButton: false,
+});
 const Overview = lazy(() => import("./views/Overview"));
 const Connections = lazy(() => import("./views/connections/Connections"));
 const Logs = lazy(() => import("./views/Logs"));
@@ -198,15 +205,13 @@ function ConsoleContent(state: ReturnType<typeof useConsoleSession>) {
           </PageLoader>
         </main>
       </div>
-      {accountOpen && (
-        <PageLoader fallback={null}>
-          <AccountDialog close={() => setAccountOpen(false)} />
-        </PageLoader>
-      )}
+      {accountOpen && <AccountDialog close={() => setAccountOpen(false)} />}
       {commands && (
-        <PageLoader fallback={null}>
-          <CommandMenu close={() => setCommands(false)} opener={commandOpener} order={navOrder} />
-        </PageLoader>
+        <CommandMenu
+          close={() => setCommands(false)}
+          returnFocusTo={commandOpener}
+          order={navOrder}
+        />
       )}
     </AppCtx.Provider>
   );

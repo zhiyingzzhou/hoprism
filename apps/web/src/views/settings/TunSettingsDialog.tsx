@@ -6,7 +6,7 @@ import { Field } from "@/components/panel/Field";
 import { Segmented } from "@/components/panel/Segmented";
 import { SettingHelp } from "@/components/settings/SettingComp";
 import { Button } from "@/components/ui/Button";
-import { DialogFrame, FormDialogContent } from "@/components/ui/Dialog";
+import { FormDialogContent } from "@/components/ui/Dialog";
 import { Input } from "@/components/ui/Input";
 import { Switch } from "@/components/ui/Switch";
 import { FormIssue, ValidatedForm } from "@/components/ui/ValidatedForm";
@@ -159,32 +159,23 @@ export default function TunSettingsDialog({
     },
   });
   return (
-    <DialogFrame
-      open
-      onClose={() => {
-        if (!edit.isPending) close();
+    <TunEditor
+      key={settings.dataUpdatedAt}
+      settings={settings.data}
+      error={settings.error ?? edit.error}
+      reading={settings.isFetching}
+      saving={edit.isPending}
+      save={edit.mutate}
+      needsRead={
+        settings.isError ||
+        Boolean(edit.error && (!(edit.error instanceof ApiError) || edit.error.status !== 422))
+      }
+      reload={() => {
+        edit.reset();
+        void settings.refetch();
       }}
-      sheet
-      showCloseButton={false}
-    >
-      <TunEditor
-        key={settings.dataUpdatedAt}
-        settings={settings.data}
-        error={settings.error ?? edit.error}
-        reading={settings.isFetching}
-        saving={edit.isPending}
-        save={edit.mutate}
-        needsRead={
-          settings.isError ||
-          Boolean(edit.error && (!(edit.error instanceof ApiError) || edit.error.status !== 422))
-        }
-        reload={() => {
-          edit.reset();
-          void settings.refetch();
-        }}
-        close={close}
-      />
-    </DialogFrame>
+      close={close}
+    />
   );
 }
 

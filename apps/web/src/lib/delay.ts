@@ -1,11 +1,15 @@
 import { tr } from "../i18n/messages.ts";
+import { when } from "./format.ts";
 
 export type SettledLatency =
   | { state: "measured"; ms: number }
   | { state: "untested" }
-  | { state: "timeout" | "error"; message: string };
+  | { state: "timeout" | "error"; message: string; target?: string };
 
-export type Latency = SettledLatency | { state: "testing"; previous?: SettledLatency };
+export type Latency = (SettledLatency | { state: "testing"; previous?: SettledLatency }) & {
+  checkedAt?: number;
+};
+type Sample = { delay: number; time: string };
 
 export type LatencyTone = "success" | "primary" | "warning" | "danger" | "muted";
 
@@ -38,6 +42,37 @@ export function historyLatency(ms?: number, kind?: string): Latency {
     };
   return untested;
 }
+
+// A running probe owns the badge. Undated history cannot supersede a local result.
+export function latestLatency(
+  local: Latency | undefined,
+  history: Sample | undefined,
+  kind: string,
+): Latency {
+  if (!history || local?.state === "testing") return local ?? untested;
+  if (!local && history.delay > 0) return historyLatency(history.delay, kind);
+  const checkedAt = Date.parse(history.time);
+  if (local && !(checkedAt > (local.checkedAt ?? 0))) return local;
+  const result = historyLatency(history.delay, kind);
+  return result.state === "untested" ? (local ?? result) : { ...result, checkedAt };
+}
+
+export function failureDetails(result: Latency) {
+  if (!("message" in result)) return;
+  let target = "";
+  if (result.target) {
+    try {
+      const url = new URL(result.target);
+      if (/^https?:$/.test(url.protocol))
+        target = url.origin + (url.pathname === "/generate_204" ? url.pathname : "");
+    } catch {
+      // Never display a raw URL, which may contain credentials.
+    }
+  }
+  const time = result.checkedAt ? when(new Date(result.checkedAt).toISOString()) : "";
+  return [result.message, target, time].filter(Boolean).join(" · ");
+}
+
 export function latencyTone(result: Latency): LatencyTone {
   if (result.state === "measured") {
     return result.ms < 250 ? "success" : result.ms < 400 ? "primary" : "warning";

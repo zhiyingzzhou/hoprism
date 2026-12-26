@@ -1,16 +1,16 @@
 import { Monitor, Moon, Sun } from "lucide-react";
-import type { RefObject } from "react";
 import { useNavigate } from "react-router-dom";
 import { items } from "@/components/layout/LayoutSidebar";
 import { proxyModes } from "@/components/panel/ModeSwitch";
 import {
-  CommandDialog,
+  CommandContent,
   CommandEmpty,
   CommandGroup,
   CommandInput,
   CommandItem,
   CommandList,
 } from "@/components/ui/Command";
+import { useDialogBusy } from "@/components/ui/Dialog";
 import { type TranslationKey, useI18n } from "@/i18n";
 import { usePermissions } from "@/lib/permissions";
 import { canSelectProxyMode, type ProxyModeConfig, standardProxyMode } from "@/lib/proxy-mode";
@@ -25,15 +25,7 @@ const themes = [
   ["system", "ui.theme.systemFollow", Monitor],
 ] as const;
 
-export default function CommandMenu({
-  close,
-  opener,
-  order,
-}: {
-  close: () => void;
-  opener: RefObject<HTMLElement | null>;
-  order: string[];
-}) {
+export default function CommandMenu({ close, order }: { close: () => void; order: string[] }) {
   const navigate = useNavigate();
   const { backend } = useApp();
   const { canOperate } = usePermissions();
@@ -43,17 +35,10 @@ export default function CommandMenu({
   const config = useCore<ProxyModeConfig>("config", false, compatible);
   const currentMode = standardProxyMode(config.data);
   const action = useAction();
+  useDialogBusy(action.isPending);
   const shortcuts = shortcutList(order, settings.data?.keyboardShortcuts);
   return (
-    <CommandDialog
-      open
-      label={t("ui.command.title")}
-      description={t("ui.command.description")}
-      returnFocusTo={opener}
-      onOpenChange={(open) => {
-        if (!open && !action.isPending) close();
-      }}
-    >
+    <CommandContent label={t("ui.command.title")} description={t("ui.command.description")}>
       <CommandInput placeholder={t("ui.command.searchPlaceholder")} />
       <CommandList>
         <CommandEmpty>{t("ui.command.empty")}</CommandEmpty>
@@ -135,6 +120,6 @@ export default function CommandMenu({
           })}
         </CommandGroup>
       </CommandList>
-    </CommandDialog>
+    </CommandContent>
   );
 }

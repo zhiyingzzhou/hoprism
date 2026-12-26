@@ -8,7 +8,7 @@ import { Field } from "@/components/panel/Field";
 import { StatCell } from "@/components/panel/StatusCard";
 import { Tag } from "@/components/ui/Badge";
 import { Button, IconBtn } from "@/components/ui/Button";
-import { ModalDialog } from "@/components/ui/Dialog";
+import { FormDialogContent } from "@/components/ui/Dialog";
 import { Input } from "@/components/ui/Input";
 import { Notice } from "@/components/ui/Notice";
 import { FormIssue, ValidatedForm } from "@/components/ui/ValidatedForm";
@@ -56,7 +56,7 @@ function busyLabel(busy: "update" | "upload" | "reset" | null, t: ReturnType<typ
   }
 }
 
-export function GeoIPDialog({ close }: { close: () => void }) {
+export default function GeoIPDialog({ close }: { close: () => void }) {
   const ask = useConfirmation();
   const { notice } = useApp();
   const { t, language } = useI18n();
@@ -226,14 +226,12 @@ export function GeoIPDialog({ close }: { close: () => void }) {
   }
 
   return (
-    <ModalDialog
-      open
+    <FormDialogContent
       title={t("geoip.title")}
       disableOk
       cancelBtn={t("geoip.close")}
       loading={busy !== null}
       onCancel={close}
-      onClose={() => busy === null && close()}
       titleActions={
         <IconBtn
           bare
@@ -488,6 +486,6 @@ export function GeoIPDialog({ close }: { close: () => void }) {
           </div>
         </Disclosure>
       </div>
-    </ModalDialog>
+    </FormDialogContent>
   );
 }

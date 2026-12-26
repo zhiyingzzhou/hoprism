@@ -547,19 +547,27 @@ func portableSelections(cfg object, live coreObservation) error {
 	return nil
 }
 
-func (s *Server) verifiedConfig(w http.ResponseWriter, r *http.Request, id string, expected *string) (object, coreObservation, bool) {
-	s = s.forBackend(id)
+func (s *Server) configSnapshot(w http.ResponseWriter, r *http.Request, id string, expected *string) (coreclient.Endpoint, publicationView, bool) {
 	ep, ok := s.coreEndpoint(w, r, id, expected)
 	if !ok {
-		return nil, coreObservation{}, false
+		return ep, publicationView{}, false
 	}
 	if !ep.Managed {
 		problem.WriteCoded(w, r, http.StatusUnprocessableEntity, "PUBLICATION_UNSUPPORTED", "此实例不支持 Mihomo 配置发布", "This backend does not support Mihomo configuration publishing.")
-		return nil, coreObservation{}, false
+		return ep, publicationView{}, false
 	}
-	view, err := s.inspect(r.Context(), ep)
+	view, err := s.publicationSnapshot(r.Context(), ep)
 	if err != nil {
 		problem.WriteLocalizedError(w, r, http.StatusInternalServerError, "无法读取本实例的发布记录", "Failed to load publication state.", err)
+		return ep, view, false
+	}
+	return ep, view, true
+}
+
+func (s *Server) verifiedConfig(w http.ResponseWriter, r *http.Request, ep coreclient.Endpoint, view publicationView) (object, coreObservation, bool) {
+	view, err := s.observePublication(r.Context(), ep, view)
+	if err != nil {
+		problem.WriteErr(w, r, http.StatusConflict, err)
 		return nil, view.Live, false
 	}
 	content := view.confirmedContent()
@@ -588,7 +596,11 @@ func (s *Server) verifiedConfig(w http.ResponseWriter, r *http.Request, id strin
 func (s *Server) ExportMihomo(w http.ResponseWriter, r *http.Request, id string, params contract.ExportMihomoParams) {
 	s = s.forBackend(id)
 
-	cfg, live, ok := s.verifiedConfig(w, r, id, params.XHoprismSource)
+	ep, view, ok := s.configSnapshot(w, r, id, params.XHoprismSource)
+	if !ok {
+		return
+	}
+	cfg, live, ok := s.verifiedConfig(w, r, ep, view)
 	if !ok {
 		return
 	}
@@ -621,7 +633,25 @@ func (s *Server) RuntimeProfile(w http.ResponseWriter, r *http.Request, id strin
 	s = s.forBackend(id)
 
 	w.Header().Set("Cache-Control", "no-store")
-	document, live, ok := s.verifiedConfig(w, r, id, params.XHoprismSource)
+	ep, view, ok := s.configSnapshot(w, r, id, params.XHoprismSource)
+	if !ok {
+		return
+	}
+	// Without a document there is nothing to verify against /proxies and /rules.
+	if view.Baseline == "" && view.Artifact.Content == "" && view.State.Applied == "" && view.Uncertain == "" {
+		runtime, _, _, err := readProxyMode(r.Context(), ep)
+		if err != nil {
+			problem.WriteControllerError(w, r, http.StatusBadGateway, err)
+			return
+		}
+		if err := s.withSource(r.Context(), ep, func() error { return nil }); err != nil {
+			problem.WriteErr(w, r, http.StatusConflict, err)
+			return
+		}
+		problem.WriteJSON(w, http.StatusOK, object{"runtime": runtime})
+		return
+	}
+	document, live, ok := s.verifiedConfig(w, r, ep, view)
 	if !ok {
 		return
 	}

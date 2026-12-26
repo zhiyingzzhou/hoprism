@@ -5,7 +5,7 @@ import { type DialogRequest, ReadDialog } from "./ReadDialog";
 
 type Activity = "edit" | "save" | null;
 export type ProfileDialogRequest = DialogRequest & {
-  layout: "form" | "sequence" | "document" | "qr";
+  layout: "form" | "sequence" | "document" | "runtime" | "qr";
 };
 const Controls = createContext<{
   activity: Activity;
@@ -32,7 +32,8 @@ export function ProfileDialog({
   const [activity, setActivity] = useState<Activity>(null);
   const [expanded, setExpanded] = useState(false);
   const [advanced, setAdvanced] = useState(false);
-  const isDoc = request.layout === "document";
+  const isRuntime = request.layout === "runtime";
+  const isDoc = request.layout === "document" || isRuntime;
   const isSeq = request.layout === "sequence";
   const isQr = request.layout === "qr";
 
@@ -42,8 +43,9 @@ export function ProfileDialog({
       onClose={() => {
         if (!activity) close();
       }}
+      height={request.layout === "form" && !expanded ? "workspace" : undefined}
       sheet={!expanded}
-      size={expanded ? "fullscreen" : "md"}
+      size={expanded ? "fullscreen" : isRuntime ? "lg" : "md"}
       showCloseButton={isQr}
       onInteractOutside={(event) => {
         if (isDoc || advanced) event.preventDefault();
@@ -51,13 +53,15 @@ export function ProfileDialog({
       className={cn(
         "flex flex-col gap-3 overflow-hidden",
         !expanded &&
-          (isDoc
-            ? "document-sheet w-[min(1024px,calc(100vw-24px))] h-[min(calc(60dvh+196px),90dvh)] max-w-none sm:max-w-none"
-            : isSeq
-              ? "w-[min(1280px,calc(100vw-24px))] h-[min(88dvh,52rem)] max-w-none sm:max-w-none"
-              : isQr
-                ? "sm:max-w-xs"
-                : "overflow-hidden sm:max-w-2xl max-h-[min(88dvh,46rem)]"),
+          (isRuntime
+            ? "document-sheet h-[40rem] md:h-[32rem]"
+            : isDoc
+              ? "document-sheet w-[min(1024px,calc(100vw-24px))] h-[min(calc(60dvh+196px),90dvh)] max-w-none sm:max-w-none"
+              : isSeq
+                ? "w-[min(1280px,calc(100vw-24px))] h-[min(88dvh,52rem)] max-w-none sm:max-w-none"
+                : isQr
+                  ? "sm:max-w-xs"
+                  : "overflow-hidden sm:max-w-2xl max-h-[min(88dvh,46rem)]"),
       )}
     >
       <Controls.Provider

@@ -8,7 +8,7 @@ import type { ProfileDialogRequest } from "../ProfileDialog";
 import {
   DocumentPreview,
   ProfileFormPreview,
-  QrPreview,
+  QrFrame,
   SequencePreview,
 } from "../ProfileDialogSkeleton";
 import type { EditorSpec } from "../ProfileDialogs";
@@ -212,7 +212,7 @@ export function useProfileDialogs({
               remote={item.remote}
             />
           );
-        if (action === "shareQr") return <QrPreview {...state} title={t("profileView.qrTitle")} />;
+        if (action === "shareQr") return <QrFrame {...state} title={t("profileView.qrTitle")} />;
         const section = sequenceSections[action];
         if (section) return <SequencePreview {...state} section={section} />;
         return (

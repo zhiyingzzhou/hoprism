@@ -5,7 +5,7 @@ import { Field } from "@/components/panel/Field";
 import { InsetList, InsetListItem } from "@/components/panel/InsetList";
 import { Tag } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
-import { ModalDialog } from "@/components/ui/Dialog";
+import { FormDialogContent } from "@/components/ui/Dialog";
 import { Input, PasswordInput } from "@/components/ui/Input";
 import { FormIssue, ValidatedForm } from "@/components/ui/ValidatedForm";
 import { useI18n } from "@/i18n";
@@ -16,7 +16,7 @@ import { useApp } from "@/lib/queries/context";
 import { changeOwnPassword, logoutPanel, updateOwnProfile } from "@/lib/queries/settings";
 import { useMountedRef } from "@/lib/useRequestController";
 
-export function AccountDialog({ close }: { close: () => void }) {
+export default function AccountDialog({ close }: { close: () => void }) {
   const { t } = useI18n();
   const { user, notice } = useApp();
   const mounted = useMountedRef();
@@ -45,14 +45,12 @@ export function AccountDialog({ close }: { close: () => void }) {
   };
 
   return (
-    <ModalDialog
-      open
+    <FormDialogContent
       title={t("account.title")}
       disableOk
       cancelBtn={t("common.close")}
       loading={busy}
       onCancel={closeWhenIdle}
-      onClose={closeWhenIdle}
     >
       <div className="space-y-5">
         <div className="surface-inset flex flex-wrap items-center justify-between gap-3 p-4">
@@ -321,6 +319,6 @@ export function AccountDialog({ close }: { close: () => void }) {
           </ValidatedForm>
         </section>
       </div>
-    </ModalDialog>
+    </FormDialogContent>
   );
 }

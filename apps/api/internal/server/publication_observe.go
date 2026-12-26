@@ -690,6 +690,10 @@ func (s *Server) inspect(ctx context.Context, ep coreclient.Endpoint) (publicati
 	if err != nil {
 		return view, err
 	}
+	return s.observePublication(ctx, ep, view)
+}
+
+func (s *Server) observePublication(ctx context.Context, ep coreclient.Endpoint, view publicationView) (publicationView, error) {
 	view.Live, view.observationErr = observeCore(ctx, ep)
 	view.applyObservationStatus(ep)
 	return view, s.withSource(ctx, ep, func() error { return nil })

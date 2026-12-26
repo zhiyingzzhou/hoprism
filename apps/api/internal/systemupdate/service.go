@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -24,6 +25,7 @@ type Options struct {
 	Supervised             *bool
 	Repo                   string
 	FeedURL                string
+	CheckProxy             func(context.Context) *url.URL
 	RuntimeDir             string
 	BackupDir              string
 	BinaryPath             string
@@ -717,7 +719,34 @@ func ensureWritableDir(dir string) error {
 }
 
 func (s *Service) fetchTargetRelease(ctx context.Context, forceProbeAssets bool) (*fetchedRelease, error) {
-	releases, err := s.client.FetchReleases(ctx)
+	client := s.client
+	// Custom feeds and installation keep their configured network policy.
+	var via *HTTPReleaseClient
+	if base, ok := client.(*HTTPReleaseClient); ok && !forceProbeAssets && !base.allowCustomHosts {
+		via = base.proxiedCheck(ctx, s.opts.CheckProxy)
+	}
+	first := ctx
+	if via != nil {
+		defer via.metaClient.CloseIdleConnections()
+		client = via
+		var cancel context.CancelFunc
+		first, cancel = context.WithTimeout(ctx, 4*time.Second)
+		defer cancel()
+	}
+	releases, err := client.FetchReleases(first)
+	// A dropped tunnel can recover before the original proxy deadline.
+	if failure, ok := errors.AsType[*releaseCheckError](err); via != nil && ok && failure.status == "connection" && first.Err() == nil {
+		releases, err = client.FetchReleases(first)
+	}
+	if via != nil && retryDirect(err) && ctx.Err() == nil {
+		logging.Logger().Info("retrying release check directly", "proxy_failure", err.Error())
+		direct := via.withCheckRoute(nil)
+		defer direct.metaClient.CloseIdleConnections()
+		client = direct
+		fallback, cancel := context.WithTimeout(ctx, 3*time.Second)
+		defer cancel()
+		releases, err = client.FetchReleases(fallback)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -750,14 +779,14 @@ func (s *Service) fetchTargetRelease(ctx context.Context, forceProbeAssets bool)
 		return nil, nil
 	}
 	shouldProbe := forceProbeAssets || (s.isTargetVersionNewer(bestVersion) && s.detectCapability().supported)
-	return s.hydrateRelease(ctx, best, bestVersion, shouldProbe), nil
+	return hydrateRelease(ctx, client, best, bestVersion, shouldProbe), nil
 }
 
-func (s *Service) hydrateRelease(ctx context.Context, rel *ReleaseSummary, version string, probeAssets bool) *fetchedRelease {
+func hydrateRelease(ctx context.Context, client ReleaseClient, rel *ReleaseSummary, version string, probeAssets bool) *fetchedRelease {
 	copyRel := *rel
 	if len(copyRel.Assets) == 0 {
 		if probeAssets {
-			if probed := s.client.ProbeReleaseAssets(ctx, rel.TagName, version); probed != nil {
+			if probed := client.ProbeReleaseAssets(ctx, rel.TagName, version); probed != nil {
 				copyRel.Assets = probed
 			} else {
 				copyRel.Assets = []ReleaseAssetDescriptor{}
@@ -900,6 +929,7 @@ func (s *Service) synthesizeVersionLocked() *VersionInfo {
 
 func (s *Service) recordCheckError(err error) {
 	code, params, warning, warningEn := versionCheckWarning(err)
+	logging.Logger().Warn("release check failed", "code", code)
 	s.cacheMu.Lock()
 	defer s.cacheMu.Unlock()
 	s.lastFailure = &attemptFailure{
@@ -1010,6 +1040,14 @@ func versionCheckWarning(err error) (code string, params map[string]string, zh, 
 				"访问 GitHub Release 受限，请稍后重试",
 				"GitHub Release access was rate-limited or unauthorized; retry later."
 		case 0:
+			switch checkErr.status {
+			case "dns":
+				return "CHECK_DNS", nil, "更新检查的 DNS 解析失败，请检查面板网络。", "DNS lookup failed. Check the panel's network."
+			case "timeout":
+				return "CHECK_TIMEOUT", nil, "检查更新超时，请稍后重试。", "Update check timed out. Try again later."
+			case "tls":
+				return "CHECK_TLS", nil, "更新检查的 TLS 握手或证书校验失败，请检查系统时间和证书。", "TLS verification failed. Check the system clock and certificates."
+			}
 			return "CHECK_UNREACHABLE",
 				nil,
 				"无法连接 GitHub 检查新版本，请检查网络或代理环境变量",

@@ -16,7 +16,15 @@ export function SectionLayoutFrame({
 }) {
   const { t } = useI18n();
   return (
-    <DialogFrame open onClose={close} sheet size="lg" showCloseButton aria-describedby={undefined}>
+    <DialogFrame
+      open
+      height="workspace"
+      onClose={close}
+      sheet
+      size="lg"
+      showCloseButton
+      aria-describedby={undefined}
+    >
       <DialogHeader>
         <DialogTitle>{t("settings.layoutTooltip")}</DialogTitle>
       </DialogHeader>

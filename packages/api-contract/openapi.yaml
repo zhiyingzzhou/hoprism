@@ -1959,8 +1959,26 @@ paths:
         {
           "200":
             {
-              description: Verified native subscription sections and public runtime settings. May include outbound and provider credentials. Host authentication and controller secrets are excluded.,
-              content: { application/json: { schema: { type: string } } },
+              description: Verified YAML may contain outbound and provider credentials. Without a registered or published document only public runtime settings are returned.,
+              content:
+                {
+                  application/json:
+                    {
+                      schema:
+                        {
+                          oneOf:
+                            [
+                              { type: string },
+                              {
+                                type: object,
+                                required: [runtime],
+                                properties:
+                                  { runtime: { type: object, additionalProperties: true } },
+                              },
+                            ],
+                        },
+                    },
+                },
             },
           default: { $ref: "#/components/responses/Error" },
         }
@@ -3252,6 +3270,7 @@ components:
         name: { type: string }
         vehicleType: { type: string }
         behavior: { type: string }
+        testUrl: { type: string }
         type: { type: string }
         updatedAt: { type: string }
         proxies: { type: array, items: { $ref: "#/components/schemas/ProxyNode" } }

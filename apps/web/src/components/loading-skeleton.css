@@ -28,6 +28,19 @@
 }
 
 @layer app {
+  /* Reserve the layout immediately. Brief reads should never flash a skeleton. */
+  [data-slot="dialog-content"] .loading-skeleton {
+    transition: opacity 80ms ease-out 100ms;
+    @starting-style {
+      opacity: 0;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    [data-slot="dialog-content"] .loading-skeleton {
+      transition-duration: 0s;
+    }
+  }
+
   .loading-skeleton :is(.setting-glyph, .surface-inset),
   :is([data-slot="panel-symbol"], [data-slot="tag"]):has(
     > :is(.skeleton-block, .loading-skeleton)

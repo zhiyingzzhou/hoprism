@@ -46,6 +46,14 @@ export function validPort(value: unknown): value is number {
   return typeof value === "number" && Number.isInteger(value) && value > 0 && value <= 65535;
 }
 
+export function portSummary(config?: Record<string, unknown>) {
+  const active = listeners.find(({ key }) => validPort(config?.[key]));
+  if (!active)
+    return listeners.some(({ key }) => config?.[key] === 0) ? tr("cfg.portDisabled") : "—";
+  const value = String(config?.[active.key]);
+  return active.key === "mixed-port" ? value : `${active.label} ${value}`;
+}
+
 const unspecifiedHosts = new Set(["0.0.0.0", "[::]", "[::ffff:0:0]"]);
 
 function normalizedHost(value: string) {
@@ -81,16 +89,40 @@ function loopback(host: string) {
 }
 
 const mappingHint = () => tr("cfg.proxyMappingHint");
+type ProxyBinding = { url: string; mixedProxyAddress?: string };
+
+export function pacProxyAddress(
+  config: Record<string, unknown>,
+  binding: ProxyBinding,
+  pageHostname: string,
+) {
+  const mixedPort = validPort(config["mixed-port"]);
+  const http = validPort(config.port);
+  const port = mixedPort ? config["mixed-port"] : http ? config.port : config["socks-port"];
+  if (!validPort(port)) throw Error(tr("cfg.pacProxyAutoFailed"));
+  const address = listenerAddress(config, binding, pageHostname, port, true);
+  return { proxy: `${mixedPort || http ? "http" : "socks5"}://${address}`, mixedPort };
+}
 
 export function mixedProxyAddress(
   config: Record<string, unknown>,
-  binding: { url: string; mixedProxyAddress?: string },
+  binding: ProxyBinding,
   pageHostname: string,
 ) {
   const port = config["mixed-port"];
   if (!validPort(port))
     throw Error(port === 0 ? tr("cfg.mixedPortDisabled") : tr("cfg.mixedPortUnavailable"));
-  if (binding.mixedProxyAddress) {
+  return listenerAddress(config, binding, pageHostname, port, false);
+}
+
+function listenerAddress(
+  config: Record<string, unknown>,
+  binding: ProxyBinding,
+  pageHostname: string,
+  port: number,
+  forPAC: boolean,
+) {
+  if (port === config["mixed-port"] && binding.mixedProxyAddress) {
     const match = /^(\[[^\]]+\]|[^:]+):(\d{1,5})$/u.exec(binding.mixedProxyAddress);
     const host = match?.[1] ? proxyHost(match[1]) : "";
     if (!host || !validPort(Number(match?.[2]))) throw Error(mappingHint());
@@ -102,9 +134,15 @@ export function mixedProxyAddress(
   } catch {
     throw Error(mappingHint());
   }
-  const host = proxyHost(controller.hostname);
+  let host = proxyHost(controller.hostname);
   if (!host || !["http:", "https:"].includes(controller.protocol) || controller.pathname !== "/")
     throw Error(mappingHint());
+  // The host gateway is only meaningful inside Docker. Never infer a proxy from a public panel URL.
+  if (forPAC && host === "host.docker.internal" && config["allow-lan"] === true) {
+    host = proxyHost(pageHostname);
+    if (!/^(?:10\.\d+|192\.168|172\.(?:1[6-9]|2\d|3[01]))\.\d+\.\d+$/.test(host))
+      throw Error(mappingHint());
+  }
   if (loopback(host)) {
     if (!loopback(pageHostname)) throw Error(mappingHint());
     if (config["allow-lan"] === false) return `127.0.0.1:${port}`;

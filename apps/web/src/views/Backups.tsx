@@ -27,7 +27,7 @@ import {
 } from "./BackupSkeleton";
 import BackupWebdav from "./BackupWebdav";
 import { InstanceFiles } from "./InstanceFiles";
-import PanelSnapshots from "./PanelSnapshots";
+import { PanelSnapshots } from "./settings/dialogs";
 
 async function importFile(file: File, backend: Backend, signal: AbortSignal) {
   if (file.size > 8 * 1024 * 1024) throw Error(tr("backup.fileTooLarge"));
@@ -183,6 +183,7 @@ function PublicationHistory({ close }: { close: () => void }) {
 
   return (
     <ModalDialog
+      height="form"
       open
       title={t("backup.publicationsTitle")}
       cancelBtn={t("common.close")}

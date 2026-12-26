@@ -5,7 +5,7 @@ import { useConfirmation } from "@/components/Confirmation";
 import { Empty, Issue } from "@/components/panel/Empty";
 import { Field } from "@/components/panel/Field";
 import { Button, IconBtn } from "@/components/ui/Button";
-import { ModalDialog } from "@/components/ui/Dialog";
+import { FormDialogContent } from "@/components/ui/Dialog";
 import { PasswordInput } from "@/components/ui/Input";
 import { useI18n } from "@/i18n";
 import { ApiError, api, qc, value } from "@/lib/api";
@@ -73,13 +73,11 @@ export default function PanelSnapshots({
   }
 
   return (
-    <ModalDialog
-      open
+    <FormDialogContent
       title={isRestore ? t("snapshots.restoreTitle") : t("snapshots.title")}
       disableOk
       cancelBtn={t("common.close")}
       loading={busy}
-      onClose={() => !busy && close()}
       onCancel={close}
     >
       <div className="grid gap-4">
@@ -302,6 +300,6 @@ export default function PanelSnapshots({
           </BackupFileList>
         )}
       </div>
-    </ModalDialog>
+    </FormDialogContent>
   );
 }

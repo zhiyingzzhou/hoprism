@@ -185,3 +185,86 @@ test("settings lists keep their rows separated and fit the viewport", async ({ p
   await openPage(page, lab, "/settings?tab=preferences&section=hotkeys");
   await assertInsetList(page.getByRole("list", { name: "概览指标", exact: true }), 6, "概览指标");
 });
+
+test("a pending dialog is dismissible and late code cannot reopen it", async ({ page, lab }) => {
+  const release = Promise.withResolvers();
+  await page.route(/\/assets\/WebhookSettings-[\w-]+\.js$/, async (route) => {
+    await release.promise;
+    await route.continue();
+  });
+  await openPage(page, lab, "/settings");
+  const trigger = page.getByRole("button", { name: "Webhook 通知", exact: true });
+  const dialog = page.getByRole("dialog", { name: "Webhook 通知" });
+  await trigger.click();
+  try {
+    await expect(dialog.getByRole("status")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
+    await expect(trigger).toBeFocused();
+  } finally {
+    release.resolve();
+  }
+  await trigger.click();
+  await expect(dialog.getByRole("button", { name: "保存", exact: true })).toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(1);
+  await closeDialog(dialog, "取消");
+});
+
+test("the same frame holds the audit toolbar and actions through loading and filtering", async ({
+  page,
+  lab,
+}) => {
+  const script = Promise.withResolvers();
+  const records = Promise.withResolvers();
+  await page.route(/\/assets\/AuditLogsDialog-[\w-]+\.js$/, async (route) => {
+    await script.promise;
+    await route.continue();
+  });
+  await page.route("**/api/audit-logs**", async (route) => {
+    await records.promise;
+    const filtered = new URL(route.request().url()).searchParams.has("action");
+    await route.fulfill({
+      json: filtered
+        ? []
+        : Array.from({ length: 30 }, (_, id) => ({
+            id,
+            action: "profile.activate",
+            result: "ok",
+            ts: "2026-01-01T12:00:00Z",
+          })),
+    });
+  });
+  await openPage(page, lab, "/settings");
+  await page.getByRole("button", { name: "操作审计日志", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "操作审计日志" });
+  const toolbar = dialog.locator(".panel-filter");
+  const geometry = () =>
+    Promise.all([
+      dialog.boundingBox(),
+      dialog.locator('[data-slot="dialog-footer"]').boundingBox(),
+    ]);
+  try {
+    await expect(dialog).toBeVisible();
+    const first = await dialog.elementHandle();
+    const bounds = await geometry();
+    script.resolve();
+    await expect(toolbar).toBeVisible();
+    const input = await toolbar.boundingBox();
+    expect(await geometry()).toEqual(bounds);
+    records.resolve();
+    await expect(dialog.getByText("profile.activate", { exact: true })).toHaveCount(30);
+    await dialog.locator('[data-slot="scroll-area-viewport"]').evaluate((area) => {
+      area.scrollTop = area.scrollHeight;
+    });
+    expect(await toolbar.boundingBox()).toEqual(input);
+    expect(await geometry()).toEqual(bounds);
+    await toolbar.getByPlaceholder(/按动作过滤/).fill("none");
+    await expect(dialog.getByText("暂无审计记录")).toBeVisible();
+    expect(await geometry()).toEqual(bounds);
+    expect(await toolbar.boundingBox()).toEqual(input);
+    expect(await first.evaluate((node) => node.isConnected)).toBe(true);
+  } finally {
+    script.resolve();
+    records.resolve();
+  }
+});

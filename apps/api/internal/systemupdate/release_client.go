@@ -21,6 +21,8 @@ import (
 	"sync"
 	"time"
 
+	"golang.org/x/net/http/httpproxy"
+
 	"hoprism/internal/platform/httpclient"
 	"hoprism/internal/platform/strutil"
 )
@@ -53,14 +55,30 @@ type ReleaseClient interface {
 type releaseCheckError struct {
 	statusCode int
 	status     string
-	message    string
 }
 
 func (e *releaseCheckError) Error() string {
-	if strings.TrimSpace(e.message) == "" {
-		return "release check failed: " + e.status
+	return "release check failed: " + e.status
+}
+
+// Keep URLs and credentials out of update errors. Only transport failures
+// qualify for a second route, never certificate or redirect policy errors.
+func releaseNetworkError(err error) error {
+	var dns *net.DNSError
+	var op *net.OpError
+	var timeout net.Error
+	switch {
+	case errors.As(err, &dns):
+		return &releaseCheckError{status: "dns"}
+	case errors.As(err, &timeout) && timeout.Timeout():
+		return &releaseCheckError{status: "timeout"}
+	case httpclient.IsTLSError(err):
+		return &releaseCheckError{status: "tls"}
+	case errors.As(err, &op), errors.Is(err, io.EOF), errors.Is(err, io.ErrUnexpectedEOF):
+		return &releaseCheckError{status: "connection"}
+	default:
+		return &releaseCheckError{status: "request"}
 	}
-	return "release check failed: " + e.status + ": " + e.message
 }
 
 // HTTPReleaseClient fetches GitHub Release Atom feeds and verifies redirects strictly.
@@ -224,6 +242,50 @@ func isLoopbackHost(host string) bool {
 	return net.ParseIP(host).IsLoopback()
 }
 
+func retryDirect(err error) bool {
+	failure, ok := errors.AsType[*releaseCheckError](err)
+	return ok && (failure.status == "dns" || failure.status == "timeout" || failure.status == "connection")
+}
+
+// Prefer an explicit HTTPS proxy. Apply NO_PROXY to the feed and each redirect.
+func (c *HTTPReleaseClient) proxiedCheck(ctx context.Context, resolve func(context.Context) *url.URL) *HTTPReleaseClient {
+	feed, err := url.Parse(c.feedURL)
+	if err != nil {
+		return nil
+	}
+	env := httpproxy.FromEnvironment()
+	if env.HTTPSProxy == "" && resolve != nil {
+		// ProxyFunc only evaluates NO_PROXY when a proxy is set. This policy
+		// is never used for dialing.
+		if env.NoProxy != "" {
+			policy := httpproxy.Config{NoProxy: env.NoProxy, HTTPSProxy: "http://proxy.invalid"}
+			if target, _ := policy.ProxyFunc()(feed); target == nil {
+				return nil
+			}
+		}
+		proxy := resolve(ctx)
+		if proxy == nil {
+			return nil
+		}
+		env.HTTPSProxy = proxy.String()
+	}
+	route := env.ProxyFunc()
+	if target, err := route(feed); err != nil || target == nil {
+		return nil
+	}
+	return c.withCheckRoute(func(r *http.Request) (*url.URL, error) { return route(r.URL) })
+}
+
+// Only the release feed and its asset probes share this temporary transport.
+func (c *HTTPReleaseClient) withCheckRoute(proxy func(*http.Request) (*url.URL, error)) *HTTPReleaseClient {
+	t := c.metaClient.Transport.(*http.Transport).Clone()
+	t.Proxy = proxy
+	via := *c
+	via.metaClient = httpclient.NewWithTransport(defaultCheckTimeout, t, c.metaClient.CheckRedirect)
+	via.assetClient = via.metaClient
+	return &via
+}
+
 // FetchReleases reads the GitHub Release Atom feed without requiring an API token.
 func (c *HTTPReleaseClient) FetchReleases(ctx context.Context) ([]ReleaseSummary, error) {
 	if c.feedErr != nil {
@@ -238,7 +300,7 @@ func (c *HTTPReleaseClient) FetchReleases(ctx context.Context) ([]ReleaseSummary
 
 	resp, err := c.metaClient.Do(req)
 	if err != nil {
-		return nil, &releaseCheckError{status: "network_error", message: err.Error()}
+		return nil, releaseNetworkError(err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
@@ -246,7 +308,7 @@ func (c *HTTPReleaseClient) FetchReleases(ctx context.Context) ([]ReleaseSummary
 	}
 	data, err := io.ReadAll(io.LimitReader(resp.Body, maxFeedBytes+1))
 	if err != nil {
-		return nil, err
+		return nil, releaseNetworkError(err)
 	}
 	if len(data) > maxFeedBytes {
 		return nil, errors.New("release feed response too large")

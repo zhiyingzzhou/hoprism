@@ -486,6 +486,8 @@ export const enUS: TranslationDict = {
   "profiles.title": "Profiles",
   "profiles.loadingWorkspace": "Loading workspace…",
   "baseline.savedNotice": "Startup config saved (not pushed to core)",
+  "baseline.refreshFailed":
+    "Startup config saved. The latest state is unavailable. Retry to refresh it and continue without saving again.",
   "baseline.tooLarge": "Startup config exceeds 8 MiB",
   "baseline.readError": "Unable to read the selected file",
   "baseline.clipboardEmpty": "No usable YAML content found in clipboard",
@@ -494,8 +496,10 @@ export const enUS: TranslationDict = {
   "baseline.titleInitial": "Register Startup Config",
   "baseline.titleUpdate": "Update Startup Baseline",
   "baseline.saveAction": "Save Startup Config",
+  "baseline.saveAndActivate": "Save and Activate",
+  "baseline.saveAndPreview": "Save and Preview",
   "baseline.descInitial":
-    "Minimal starter cores register a baseline automatically on first publish. For existing custom Mihomo configs with proxy groups, paste the active startup config.yaml here; saving never modifies the running core.",
+    "Provide the config.yaml used to start Mihomo. The panel verifies and encrypts a copy to preserve your ports and controller settings when you activate a profile.",
   "baseline.descUpdate":
     "Verify the active config.yaml startup baseline and update it. Saving updates panel records only and never writes to the core.",
   "baseline.chooseFile": "Choose File",

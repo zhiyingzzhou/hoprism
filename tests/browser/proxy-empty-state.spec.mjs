@@ -273,7 +273,7 @@ test("proxy page distinguishes the library, real groups, and a controller read f
   await expect(editor.getByRole("button", { name: "保存" })).toHaveCount(0);
   await editor.getByRole("button", { name: "关闭" }).click();
   await openPage(page, lab, "/profile");
-  expect(await openPreview("查看运行时订阅")).toBe(displayed);
+  expect(await openPreview("当前配置")).toBe(displayed);
   await expect(editor.locator(".view-lines")).toContainText("preview-office.test");
   await editor.getByRole("button", { name: "关闭" }).click();
   expect(writes).toEqual([]);

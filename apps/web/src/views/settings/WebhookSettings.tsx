@@ -5,7 +5,7 @@ import { Issue } from "@/components/panel/Empty";
 import { Field } from "@/components/panel/Field";
 import { Button } from "@/components/ui/Button";
 import { Choice } from "@/components/ui/Choice";
-import { ModalDialog } from "@/components/ui/Dialog";
+import { FormDialogContent } from "@/components/ui/Dialog";
 import { Input } from "@/components/ui/Input";
 import { Switch } from "@/components/ui/Switch";
 import { FormIssue, ValidatedForm } from "@/components/ui/ValidatedForm";
@@ -17,7 +17,7 @@ import { useViewSignal } from "@/lib/useRequestController";
 
 type Template = Models["WebhookSettingsInput"]["template"];
 
-export function WebhookSettings({ close }: { close: () => void }) {
+export default function WebhookSettings({ close }: { close: () => void }) {
   const { notice } = useApp();
   const viewSignal = useViewSignal();
   const { t } = useI18n();
@@ -95,15 +95,13 @@ export function WebhookSettings({ close }: { close: () => void }) {
   const urlRequired = enabled && !query.data?.hasUrl;
 
   return (
-    <ModalDialog
-      open
+    <FormDialogContent
       title={t("webhook.title")}
       okBtn={t("common.save")}
       cancelBtn={t("common.cancel")}
       loading={saving}
       okDisabled={busy || !ready}
       onCancel={close}
-      onClose={() => !saving && close()}
       onOk={() => formRef.current?.requestSubmit()}
       titleActions={
         <Button
@@ -294,6 +292,6 @@ export function WebhookSettings({ close }: { close: () => void }) {
           </ValidatedForm>
         )}
       </div>
-    </ModalDialog>
+    </FormDialogContent>
   );
 }

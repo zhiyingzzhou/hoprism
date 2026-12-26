@@ -81,6 +81,11 @@ export default defineConfig({
         codeSplitting: {
           groups: [
             {
+              name: "loaders",
+              test: /\/src\/(?:components\/(?:PageLoader|LazyDialog|LoadingSkeleton|RecoveryView)\.tsx|views\/settings\/dialogs\.ts)$/,
+              includeDependenciesRecursively: false,
+            },
+            {
               name: "react-vendor",
               test: /node_modules\/(react|react-dom|react-router|react-router-dom)\//,
               priority: 30,

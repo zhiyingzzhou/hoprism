@@ -107,7 +107,6 @@ export function RuleChangeDialog({
           ) : (
             <Field name="rule" label={t("rules.ruleContent")} required layout="stacked">
               <Input
-                autoFocus
                 required
                 value={draft}
                 disabled={job.isPending}

@@ -120,6 +120,7 @@ export const settingsEn: Record<keyof typeof settingsZh, string> = {
   "cfg.logLevelHelpReadonly": "This log level is determined by the core configuration.",
   "cfg.kernelListeners": "Core Listeners",
   "cfg.kernelListenersAria": "Core listener details",
+  "cfg.allInterfaces": "All interfaces",
   "cfg.bindAddress": "Bind Address",
   "cfg.openDaeNativeTools": "Open dae Native Tools",
   "cfg.loadingCapabilities": "Loading backend capabilities…",
@@ -138,12 +139,15 @@ export const settingsEn: Record<keyof typeof settingsZh, string> = {
   "cfg.sniffHelpUnmanagedPrefix": "set ",
   "cfg.sniffHelpUnmanagedSuffix":
     " protocols and ports in your core configuration, then reload the config.",
+  "cfg.portDisabled": "Disabled",
+  "cfg.portHint": "Clear a port or enter 0 to disable it. Select Apply Ports to save changes.",
+  "cfg.portConflict": "Already used by {name}.",
   "cfg.invalidPortRange": "Port must be an integer between 0 and 65535.",
   "cfg.applyPorts": "Apply Ports",
   "cfg.maintenanceConfirm": "Run {label}? This may affect the active core.",
   "cfg.maintenanceFootnote":
     "Maintenance actions above act on the active core. Use Version & Updates for Hoprism or manually replace the image or executable.",
-  "cfg.runtimeProfileTitle": "Current Config",
+  "cfg.processMode": "Process matching",
   "cfg.runtimeProfileDesc":
     "Shows the verified profile and runtime parameters. Controller and inbound secrets are hidden; proxy nodes and subscription URLs may contain credentials.",
   "cfg.runtimeSourceChanged": "Controller source changed; please reload runtime parameters.",

@@ -1204,6 +1204,7 @@ type Provider struct {
 		Total    *int64 `json:"Total,omitempty"`
 		Upload   *int64 `json:"Upload,omitempty"`
 	} `json:"subscriptionInfo,omitempty"`
+	TestUrl     *string `json:"testUrl,omitempty"`
 	Type        *string `json:"type,omitempty"`
 	UpdatedAt   *string `json:"updatedAt,omitempty"`
 	VehicleType *string `json:"vehicleType,omitempty"`
@@ -2083,6 +2084,19 @@ type RuntimeProfileParams struct {
 	XHoprismSource *ExpectedSource `json:"X-Hoprism-Source,omitempty"`
 }
 
+// RuntimeProfile200JSONResponseBody0 defines model for RuntimeProfile200JSONResponseBody.0.
+type RuntimeProfile200JSONResponseBody0 = string
+
+// RuntimeProfile200JSONResponseBody1 defines model for RuntimeProfile200JSONResponseBody.1.
+type RuntimeProfile200JSONResponseBody1 struct {
+	Runtime map[string]any `json:"runtime"`
+}
+
+// RuntimeProfile200JSONResponseBody defines the 200 response body for RuntimeProfile for application/json ContentType.
+type RuntimeProfile200JSONResponseBody struct {
+	union json.RawMessage
+}
+
 // ReadStateParams defines parameters for ReadState.
 type ReadStateParams struct {
 	// XHoprismSource Optional expected sourceVersion. A changed or removed source returns HTTP 409 with controller.reason source_changed.
@@ -2514,6 +2528,68 @@ func (t CoreResponse) MarshalJSON() ([]byte, error) {
 }
 
 func (t *CoreResponse) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsRuntimeProfile200JSONResponseBody0 returns the union data inside the RuntimeProfile200JSONResponseBody as a RuntimeProfile200JSONResponseBody0
+func (t RuntimeProfile200JSONResponseBody) AsRuntimeProfile200JSONResponseBody0() (RuntimeProfile200JSONResponseBody0, error) {
+	var body RuntimeProfile200JSONResponseBody0
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromRuntimeProfile200JSONResponseBody0 overwrites any union data inside the RuntimeProfile200JSONResponseBody as the provided RuntimeProfile200JSONResponseBody0
+func (t *RuntimeProfile200JSONResponseBody) FromRuntimeProfile200JSONResponseBody0(v RuntimeProfile200JSONResponseBody0) error {
+	b, err := runtime.JSONMarshal(v)
+	t.union = b
+	return err
+}
+
+// MergeRuntimeProfile200JSONResponseBody0 performs a merge with any union data inside the RuntimeProfile200JSONResponseBody, using the provided RuntimeProfile200JSONResponseBody0
+func (t *RuntimeProfile200JSONResponseBody) MergeRuntimeProfile200JSONResponseBody0(v RuntimeProfile200JSONResponseBody0) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsRuntimeProfile200JSONResponseBody1 returns the union data inside the RuntimeProfile200JSONResponseBody as a RuntimeProfile200JSONResponseBody1
+func (t RuntimeProfile200JSONResponseBody) AsRuntimeProfile200JSONResponseBody1() (RuntimeProfile200JSONResponseBody1, error) {
+	var body RuntimeProfile200JSONResponseBody1
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromRuntimeProfile200JSONResponseBody1 overwrites any union data inside the RuntimeProfile200JSONResponseBody as the provided RuntimeProfile200JSONResponseBody1
+func (t *RuntimeProfile200JSONResponseBody) FromRuntimeProfile200JSONResponseBody1(v RuntimeProfile200JSONResponseBody1) error {
+	b, err := runtime.JSONMarshal(v)
+	t.union = b
+	return err
+}
+
+// MergeRuntimeProfile200JSONResponseBody1 performs a merge with any union data inside the RuntimeProfile200JSONResponseBody, using the provided RuntimeProfile200JSONResponseBody1
+func (t *RuntimeProfile200JSONResponseBody) MergeRuntimeProfile200JSONResponseBody1(v RuntimeProfile200JSONResponseBody1) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t RuntimeProfile200JSONResponseBody) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *RuntimeProfile200JSONResponseBody) UnmarshalJSON(b []byte) error {
 	err := t.union.UnmarshalJSON(b)
 	return err
 }

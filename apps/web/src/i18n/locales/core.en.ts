@@ -15,6 +15,7 @@ export const coreEn: Record<keyof typeof coreZh, string> = {
   "app.device.saveDenied": "Browser denied saving display preferences for this device.",
 
   // Delay & Latency
+  "app.delay.details": "Show latency details for {name}",
   "app.delay.noHistoryReason": "No latency from last check; core history recorded no reason.",
   "app.delay.probeIncomplete": "Latency test request did not complete.",
   "app.delay.failed": "Failed",
@@ -279,7 +280,7 @@ export const coreEn: Record<keyof typeof coreZh, string> = {
   "ui.profiles.globalMerge": "Global Override Config",
   "ui.profiles.scriptLabel": "Script",
   "ui.profiles.globalScript": "Global Extension Script",
-  "ui.profiles.appliesToAll": "Applies to all profiles",
+  "ui.profiles.appliesToAll": "For Hoprism profiles",
   "ui.profiles.updatedAgo": "Updated {time}",
   "ui.profiles.autoUpdateDisabled": "Auto-update disabled",
   "ui.profiles.notScheduled": "Not scheduled",
@@ -403,6 +404,7 @@ export const coreEn: Record<keyof typeof coreZh, string> = {
   "ui.combobox.multiPlaceholder": "Select or search…",
   "ui.combobox.searchPlaceholder": "Search…",
   "ui.combobox.clear": "Clear selection",
+  "ui.dialog.loadFailed": "Could not load this dialog. Try again.",
   "ui.dialog.close": "Close dialog",
   "ui.dialog.formTitle": "Form dialog",
 };

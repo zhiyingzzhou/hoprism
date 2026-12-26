@@ -3,6 +3,8 @@ import test from "node:test";
 import {
   listeners as listenerDefinitions,
   mixedProxyAddress,
+  pacProxyAddress,
+  portSummary,
   proxyEnv,
   proxyHost,
   shells,
@@ -11,6 +13,15 @@ import {
 
 const listeners = { "mixed-port": 7890, port: 7891, "socks-port": 7892 };
 const localController = { url: "http://127.0.0.1:9090" };
+
+test("port summary labels separate listeners and distinguishes disabled from unavailable", () => {
+  assert.equal(portSummary(listeners), "7890");
+  assert.equal(portSummary({ ...listeners, "mixed-port": 0 }), "HTTP 端口 7891");
+  assert.equal(portSummary({ port: 0, "socks-port": 7891 }), "SOCKS 端口 7891");
+  assert.equal(portSummary({ "mixed-port": 0, port: 0 }), "未启用");
+  assert.equal(portSummary(), "—");
+  assert.equal(portSummary({ port: 70000 }), "—");
+});
 
 test("access uses a live mixed listener and an explicit published mapping", () => {
   assert.equal(mixedProxyAddress(listeners, localController, "127.0.0.1"), "127.0.0.1:7890");
@@ -245,4 +256,48 @@ test("all five shell commands use the selected mixed listener, including lowerca
     listenerDefinitions.map((item) => item.key),
     ["mixed-port", "port", "socks-port", "redir-port", "tproxy-port"],
   );
+});
+
+test("PAC prefers mixed, HTTP, then SOCKS and only translates Docker host access on a LAN", () => {
+  const binding = { url: "http://host.docker.internal:9090" };
+  const page = "10.23.45.67";
+  const config = {
+    "mixed-port": 0,
+    port: 7890,
+    "socks-port": 7891,
+    "allow-lan": true,
+    "bind-address": "*",
+  };
+  assert.deepEqual(pacProxyAddress(config, binding, page), {
+    proxy: "http://10.23.45.67:7890",
+    mixedPort: false,
+  });
+  assert.deepEqual(pacProxyAddress({ ...config, port: 0 }, binding, page), {
+    proxy: "socks5://10.23.45.67:7891",
+    mixedPort: false,
+  });
+  const mixed = { ...config, "mixed-port": 7893 };
+  assert.deepEqual(pacProxyAddress(mixed, binding, "172.16.1.2"), {
+    proxy: "http://172.16.1.2:7893",
+    mixedPort: true,
+  });
+  const mapped = { ...binding, mixedProxyAddress: "proxy.test:18080" };
+  assert.deepEqual(pacProxyAddress(mixed, mapped, "public.test"), {
+    proxy: "http://proxy.test:18080",
+    mixedPort: true,
+  });
+  assert.equal(pacProxyAddress(config, mapped, "192.168.1.2").proxy, "http://192.168.1.2:7890");
+  for (const host of ["public.test", "203.0.113.1", "172.32.1.1", "localhost", "127.0.0.1"]) {
+    assert.throws(() => pacProxyAddress(config, binding, host));
+  }
+  for (const overrides of [
+    { "allow-lan": false },
+    { "allow-lan": undefined },
+    { "bind-address": "127.0.0.1" },
+    { port: 0, "socks-port": 0 },
+  ]) {
+    assert.throws(() => pacProxyAddress({ ...config, ...overrides }, binding, page));
+  }
+  assert.throws(() => pacProxyAddress(config, { url: "http://mihomo:9090" }, page));
+  assert.throws(() => mixedProxyAddress(config, binding, page), /混合端口/);
 });

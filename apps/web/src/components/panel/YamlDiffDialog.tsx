@@ -94,7 +94,7 @@ export function YamlDiffDialog({
         if (!confirmBusy) onClose();
       }}
       size="lg"
-      sheet={false}
+      height="workspace"
       showCloseButton={!confirmBusy}
     >
       <DialogHeader>
@@ -114,7 +114,7 @@ export function YamlDiffDialog({
       )}
 
       {preview && !loading && (
-        <div className="grid gap-3">
+        <div className="flex min-h-0 flex-1 flex-col gap-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-1.5">
               {summary && (
@@ -158,7 +158,8 @@ export function YamlDiffDialog({
           <ScrollArea
             axis="both"
             viewportRef={scrollRef}
-            viewportClassName="max-h-[55dvh] surface-inset"
+            className="min-h-0 flex-1"
+            viewportClassName="surface-inset"
           >
             {mode === "diff" ? (
               hasChanges ? (
@@ -231,7 +232,7 @@ export function YamlDiffDialog({
         </div>
       )}
 
-      <DialogFooter>
+      <DialogFooter className="mt-auto">
         <Button variant="secondary" disabled={confirmBusy} onClick={onClose}>
           {t("diff.cancel")}
         </Button>

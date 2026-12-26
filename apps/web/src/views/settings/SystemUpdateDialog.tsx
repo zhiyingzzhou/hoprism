@@ -17,7 +17,7 @@ import { Issue } from "@/components/panel/Empty";
 import { InsetList, InsetListItem } from "@/components/panel/InsetList";
 import { Tag } from "@/components/ui/Badge";
 import { Button, IconBtn } from "@/components/ui/Button";
-import { ModalDialog } from "@/components/ui/Dialog";
+import { FormDialogContent } from "@/components/ui/Dialog";
 import { Notice } from "@/components/ui/Notice";
 import { Progress } from "@/components/ui/Progress";
 import { ScrollArea } from "@/components/ui/ScrollArea";
@@ -140,7 +140,7 @@ function reloadPanel() {
     .catch(() => {})
     .finally(() => window.location.reload());
 }
-export function SystemUpdateDialog({ close }: { close: () => void }) {
+export default function SystemUpdateDialog({ close }: { close: () => void }) {
   const ask = useConfirmation();
   const { notice } = useApp();
   const viewSignal = useViewSignal();
@@ -349,13 +349,11 @@ export function SystemUpdateDialog({ close }: { close: () => void }) {
   const hasHeroData = Boolean(info || systemInfo.data);
 
   return (
-    <ModalDialog
-      open
+    <FormDialogContent
       title={t("systemUpdate.title")}
       disableOk
       cancelBtn={t("common.close")}
       onCancel={close}
-      onClose={close}
       titleActions={
         <IconBtn
           bare
@@ -732,6 +730,6 @@ export function SystemUpdateDialog({ close }: { close: () => void }) {
           </Disclosure>
         )}
       </div>
-    </ModalDialog>
+    </FormDialogContent>
   );
 }

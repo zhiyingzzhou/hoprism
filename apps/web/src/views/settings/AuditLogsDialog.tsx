@@ -7,12 +7,12 @@ import { InsetList, InsetListItem } from "@/components/panel/InsetList";
 import { Tag } from "@/components/ui/Badge";
 import { IconBtn } from "@/components/ui/Button";
 import { Choice } from "@/components/ui/Choice";
-import { ModalDialog } from "@/components/ui/Dialog";
+import { FormDialogContent } from "@/components/ui/Dialog";
 import { useI18n } from "@/i18n";
 import { when } from "@/lib/format";
 import { useAuditLogs } from "@/lib/queries/settings";
 
-export function AuditLogsDialog({ close }: { close: () => void }) {
+export default function AuditLogsDialog({ close }: { close: () => void }) {
   const { t } = useI18n();
   const resultOptions = [
     { value: "", label: t("cfg.auditResultAll") },
@@ -37,26 +37,13 @@ export function AuditLogsDialog({ close }: { close: () => void }) {
   });
 
   return (
-    <ModalDialog
-      open
+    <FormDialogContent
       title={t("audit.title")}
       disableOk
       cancelBtn={t("common.close")}
       onCancel={close}
-      onClose={close}
-      titleActions={
-        <IconBtn
-          bare
-          label={t("audit.refresh")}
-          disabled={logs.isFetching}
-          onClick={() => void logs.refetch()}
-        >
-          <RefreshCw className={logs.isFetching ? "motion-safe:animate-spin" : undefined} />
-        </IconBtn>
-      }
-    >
-      <div className="space-y-3">
-        <div className="flex flex-wrap items-center gap-2">
+      toolbar={
+        <div className="flex shrink-0 flex-wrap items-center gap-2">
           <SearchInput
             wrapperClassName="min-w-40 flex-1"
             placeholder={t("audit.actionPlaceholder")}
@@ -74,7 +61,19 @@ export function AuditLogsDialog({ close }: { close: () => void }) {
             onValueChange={setResultFilter}
           />
         </div>
-
+      }
+      titleActions={
+        <IconBtn
+          bare
+          label={t("audit.refresh")}
+          disabled={logs.isFetching}
+          onClick={() => void logs.refetch()}
+        >
+          <RefreshCw className={logs.isFetching ? "motion-safe:animate-spin" : undefined} />
+        </IconBtn>
+      }
+    >
+      <div className="space-y-3">
         <Issue error={logs.error} />
 
         {logs.isLoading ? (
@@ -130,6 +129,6 @@ export function AuditLogsDialog({ close }: { close: () => void }) {
           </InsetList>
         )}
       </div>
-    </ModalDialog>
+    </FormDialogContent>
   );
 }

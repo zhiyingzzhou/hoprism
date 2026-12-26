@@ -18,13 +18,16 @@ export function PageHeader({
     if (!header) return;
     activeHeader = header;
     const root = header.ownerDocument.documentElement;
+    const next = header.nextElementSibling;
+    const end = next?.hasAttribute("data-toolbar-end") ? next : header;
     const syncToolbarBottom = () => {
       if (activeHeader !== header) return;
-      root.style.setProperty(toolbarBottom, `${header.getBoundingClientRect().bottom}px`);
+      root.style.setProperty(toolbarBottom, `${end.getBoundingClientRect().bottom}px`);
     };
     syncToolbarBottom();
     const observer = new ResizeObserver(syncToolbarBottom);
     observer.observe(header);
+    if (end !== header) observer.observe(end);
     window.addEventListener("resize", syncToolbarBottom);
     window.addEventListener("scroll", syncToolbarBottom, { passive: true });
     return () => {

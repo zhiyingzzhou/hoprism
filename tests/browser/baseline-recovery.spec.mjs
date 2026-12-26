@@ -138,7 +138,8 @@ test.describe("baseline registration, revert recovery, and auto-restore setting"
       expect(profileResp.status(), await profileResp.text()).toBe(201);
 
       await openPage(page, lab, "/profile");
-      await expect(page.getByRole("button", { name: "登记启动配置" })).toBeVisible();
+      await expect(page.getByRole("button", { name: "当前配置" })).toBeVisible();
+      await expect(page.getByRole("button", { name: "登记启动配置" })).toHaveCount(0);
       // Clicking a profile card on a minimal Mihomo core auto-bootstraps baseline and activates in one click.
       await page.getByRole("button", { name: "测试发布订阅", exact: true }).click();
       await expect

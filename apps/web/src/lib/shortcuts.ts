@@ -1,6 +1,6 @@
 import { tr } from "../i18n/messages.ts";
 
-const runtimeModes = {
+export const runtimeModes = {
   rule: "app.shortcuts.modeRule",
   global: "app.shortcuts.modeGlobal",
   direct: "app.shortcuts.modeDirect",

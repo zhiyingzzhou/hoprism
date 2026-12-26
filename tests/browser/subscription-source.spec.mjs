@@ -142,6 +142,60 @@ test("import form retains fields, policy notices are not stale, scroll leaves th
   });
 });
 
+test("explicit proxy import skips direct requests and keeps the proxy for this profile's updates", async ({
+  page,
+  lab,
+  isMobile,
+}) => {
+  const denied = lab.publishSource("Forbidden", 403);
+  const feed = lab.publishSource("rules: ['MATCH,DIRECT']");
+  const attempts = [];
+  page.on("request", (request) => {
+    if (isImport(request)) attempts.push(new URL(request.url()).searchParams.get("via"));
+  });
+  await openPage(page, lab, "/profile");
+  const url = page.getByRole("textbox", { name: "订阅文件链接" });
+  const proxy = page.getByRole("checkbox", { name: "走代理" });
+  await expect(proxy).not.toBeChecked();
+  if (!isMobile) {
+    await page.getByRole("button", { name: "粘贴", exact: true }).press("Tab");
+    await expect(proxy).toBeFocused();
+    await expect(page.getByRole("tooltip")).toContainText("使用当前代理");
+  }
+  await proxy.press("Space");
+  await expect(proxy).toBeChecked();
+  await url.fill(denied.url);
+  await url.press("Enter");
+  await expect(page.getByRole("alert")).toContainText("HTTP 403");
+  await expect(url).toHaveValue(denied.url);
+  await expect(proxy).toBeChecked();
+  expect(attempts).toEqual(["core"]);
+  expect(denied.requests).toBe(1);
+  await proxy.click();
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  await expect(url).toHaveValue(denied.url);
+  await page.getByText("走代理", { exact: true }).click();
+  await expect(proxy).toBeChecked();
+
+  await url.fill(feed.url);
+  const created = page.waitForResponse((response) => isImport(response.request()));
+  await page.getByRole("button", { name: "导入", exact: true }).click();
+  const profile = await (await created).json();
+  await expect(url).toHaveValue("");
+  await expect(proxy).not.toBeChecked();
+  expect(attempts).toEqual(["core", "core"]);
+  expect(feed.requests).toBe(1);
+  const saved = await page.request.get(
+    `${lab.origin}/api/backends/primary/profiles/${profile.id}`,
+    {
+      headers: lab.sourceHeaders,
+    },
+  );
+  expect((await saved.json()).option).toMatchObject({ self_proxy: true, allow_auto_update: true });
+  await page.getByRole("button", { name: `刷新 ${profile.name}`, exact: true }).click();
+  await expect.poll(() => feed.requests).toBe(2);
+});
+
 test("only connection failures retry with the core; batch refresh continues after a refused subscription", async ({
   page,
   lab,

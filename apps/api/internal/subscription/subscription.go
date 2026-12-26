@@ -470,10 +470,7 @@ func (transport *sourceTransport) RoundTrip(request *http.Request) (*http.Respon
 	if timedOut(err) {
 		return nil, SourceIssueLocalized(contract.SourceTimeout, host, "等待订阅站响应超时。可在新建或编辑订阅中调整 HTTP 请求超时。", "Timed out waiting for response. Adjust request timeout in profile settings.")
 	}
-	var cert *tls.CertificateVerificationError
-	var record tls.RecordHeaderError
-	var alert tls.AlertError
-	if errors.As(err, &cert) || errors.As(err, &record) || errors.As(err, &alert) || strings.Contains(err.Error(), "tls:") {
+	if httpclient.IsTLSError(err) {
 		return nil, SourceIssueLocalized(contract.SourceTLS, host, "HTTPS 握手或证书校验失败。请核对域名、服务器时间和证书链，不要关闭证书校验。", "TLS handshake or certificate verification failed. Check domain, system clock, and certificate chain.")
 	}
 	return nil, SourceIssueLocalized(contract.SourceConnect, host, "连接中断或站点未返回有效的 HTTP 响应。请检查服务器出口网络。", "Connection reset or upstream returned an invalid HTTP response. Check outbound connectivity.")

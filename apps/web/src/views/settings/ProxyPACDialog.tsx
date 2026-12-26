@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { useConfirmation } from "@/components/Confirmation";
 import { Disclosure } from "@/components/Disclosure";
 import { LoadingSkeleton, SkeletonBlock } from "@/components/LoadingSkeleton";
@@ -7,7 +7,7 @@ import { PageLoader } from "@/components/PageLoader";
 import { Issue } from "@/components/panel/Empty";
 import { Field } from "@/components/panel/Field";
 import { Button } from "@/components/ui/Button";
-import { DialogFrame, FormDialogContent } from "@/components/ui/Dialog";
+import { FormDialogContent } from "@/components/ui/Dialog";
 import { Input } from "@/components/ui/Input";
 import { Textarea } from "@/components/ui/Textarea";
 import { useI18n } from "@/i18n";
@@ -19,17 +19,23 @@ import { useApp } from "@/lib/queries/context";
 import { ConfigEditor } from "@/views/ConfigEditor";
 import { EditorSkeleton } from "../EditorSkeleton";
 import { CopyValue } from "./ProxyAccessValue";
-import { readMixedProxyAddress } from "./read-mixed-proxy-address";
+import { pacProxyAddress } from "./proxy-access";
+import { readProxyListeners } from "./read-mixed-proxy-address";
 
 const pacPath = "/backends/{backend}/proxy-pac";
 type PACDocument = Models["ProxyPACDocument"];
 
-export function ProxyPACDialog({ backend, close }: { backend: Backend; close: () => void }) {
+export default function ProxyPACDialog({
+  backend,
+  close,
+}: {
+  backend: Backend;
+  close: () => void;
+}) {
   const { t } = useI18n();
   const { canOperate } = usePermissions();
   const canOp = canOperate(backend.id);
   const title = t("cfg.labelPac");
-  const busyRef = useRef(false);
   const query = useQuery({
     queryKey: sourceQueryKey("proxy-pac", backend),
     queryFn: ({ signal }) => value(api.GET(pacPath, { ...sourceRequest(backend), signal })),
@@ -39,46 +45,40 @@ export function ProxyPACDialog({ backend, close }: { backend: Backend; close: ()
     refetchOnReconnect: false,
     refetchOnWindowFocus: false,
   });
-  return (
-    <DialogFrame open onClose={() => !busyRef.current && close()}>
-      {!canOp ? (
-        <FormDialogContent title={title} cancelBtn={t("common.close")} disableOk onCancel={close}>
+  if (!canOp || !query.data) {
+    return (
+      <FormDialogContent title={title} cancelBtn={t("common.close")} disableOk onCancel={close}>
+        {!canOp ? (
           <Issue error={new Error(t("cfg.pacLoadFailed"))} />
-        </FormDialogContent>
-      ) : !query.data ? (
-        <FormDialogContent title={title} cancelBtn={t("common.close")} disableOk onCancel={close}>
-          {query.isError ? (
+        ) : query.isError ? (
+          <div className="stack">
+            <Issue error={query.error} />
+            <Button variant="outline" onClick={() => void query.refetch()}>
+              {t("cfg.reload")}
+            </Button>
+          </div>
+        ) : (
+          <LoadingSkeleton kind="form" label={t("cfg.pacLoading")}>
             <div className="stack">
-              <Issue error={query.error} />
-              <Button variant="outline" onClick={() => void query.refetch()}>
-                {t("cfg.reload")}
-              </Button>
+              <SkeletonBlock className="h-10 w-full" />
+              <SkeletonBlock className="h-24 w-full" />
             </div>
-          ) : (
-            <LoadingSkeleton kind="form" label={t("cfg.pacLoading")}>
-              <div className="stack">
-                <SkeletonBlock className="h-10 w-full" />
-                <SkeletonBlock className="h-24 w-full" />
-              </div>
-            </LoadingSkeleton>
-          )}
-        </FormDialogContent>
-      ) : (
-        <ProxyPACForm
-          backend={backend}
-          initial={query.data}
-          close={close}
-          onBusyChange={(next) => {
-            busyRef.current = next;
-          }}
-          read={async () => {
-            const current = await query.refetch();
-            if (!current.isSuccess) throw current.error ?? new Error(t("cfg.pacLoadFailed"));
-            return current.data;
-          }}
-        />
-      )}
-    </DialogFrame>
+          </LoadingSkeleton>
+        )}
+      </FormDialogContent>
+    );
+  }
+  return (
+    <ProxyPACForm
+      backend={backend}
+      initial={query.data}
+      close={close}
+      read={async () => {
+        const current = await query.refetch();
+        if (!current.isSuccess) throw current.error ?? new Error(t("cfg.pacLoadFailed"));
+        return current.data;
+      }}
+    />
   );
 }
 
@@ -86,13 +86,11 @@ function ProxyPACForm({
   backend,
   initial,
   close,
-  onBusyChange,
   read,
 }: {
   backend: Backend;
   initial: PACDocument;
   close: () => void;
-  onBusyChange: (busy: boolean) => void;
   read: () => Promise<PACDocument>;
 }) {
   const { t } = useI18n();
@@ -103,9 +101,9 @@ function ProxyPACForm({
   const [saved, setSaved] = useState(initial);
   const [editedProxy, setProxy] = useState<string | null>(null);
   const [focusedProxy, setFocusedProxy] = useState<string | null>(null);
-  const mixedAddress = useQuery({
-    queryKey: sourceQueryKey("mixed-proxy-address", backend),
-    queryFn: ({ signal }) => readMixedProxyAddress(backend, signal),
+  const suggestion = useQuery({
+    queryKey: sourceQueryKey("pac-proxy-address", backend),
+    queryFn: async ({ signal }) => pacProxyAddress(...(await readProxyListeners(backend, signal))),
     enabled:
       !saved.draft.proxy ||
       (Boolean(editedProxy?.toLowerCase().startsWith("http://")) &&
@@ -114,11 +112,11 @@ function ProxyPACForm({
     refetchOnReconnect: false,
     refetchOnWindowFocus: false,
   });
-  const suggestedProxy = mixedAddress.data ? `http://${mixedAddress.data}` : "";
+  const suggestedProxy = suggestion.data?.proxy ?? "";
   const proxy = editedProxy ?? focusedProxy ?? (saved.draft.proxy || suggestedProxy);
   const address = proxy.trim().toLowerCase();
   const hasProxy = Boolean(address);
-  const needsAddress = mixedAddress.isError && !saved.draft.proxy && !hasProxy;
+  const needsAddress = suggestion.isError && !saved.draft.proxy && !hasProxy;
   const addressError = needsAddress
     ? t("cfg.pacProxyAutoFailed")
     : editedProxy !== null && !hasProxy
@@ -128,7 +126,7 @@ function ProxyPACForm({
     hasProxy &&
     (address === saved.draft.proxy
       ? saved.draft.mixedPort === true
-      : address === suggestedProxy.toLowerCase());
+      : suggestion.data?.mixedPort === true && address === suggestedProxy.toLowerCase());
   const template = mixedPort
     ? saved.defaultScripts.mixed
     : address.startsWith("http://")
@@ -140,7 +138,15 @@ function ProxyPACForm({
   const [editedScript, setScript] = useState<string | null>(null);
   const script = editedScript ?? saved.draft.script;
   const [editingScript, setEditingScript] = useState(Boolean(initial.draft.script));
-  const [preview, setPreview] = useState("");
+  const [preview, setPreview] = useState<{ text: string } | null>(null);
+  const previewBox = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (preview)
+      previewBox.current?.scrollIntoView({
+        block: "nearest",
+        behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth",
+      });
+  }, [preview]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<Error | null>(null);
   const [needsRead, setNeedsRead] = useState(false);
@@ -163,11 +169,10 @@ function ProxyPACForm({
   };
   const change = (update: (next: string) => void, next: string) => {
     update(next);
-    setPreview("");
+    setPreview(null);
     if (!needsRead) setError(null);
   };
   async function perform(operation: () => Promise<void>) {
-    onBusyChange(true);
     setBusy(true);
     setError(null);
     try {
@@ -177,7 +182,6 @@ function ProxyPACForm({
       if (problem instanceof ApiError && (problem.status === 409 || problem.status === 428))
         setNeedsRead(true);
     } finally {
-      onBusyChange(false);
       setBusy(false);
     }
   }
@@ -204,7 +208,7 @@ function ProxyPACForm({
       const document = await value(
         api.POST("/backends/{backend}/proxy-pac/preview", { ...request, body: draft }),
       );
-      setPreview(document.text);
+      setPreview(document);
     });
   const reload = async () => {
     if (
@@ -219,12 +223,12 @@ function ProxyPACForm({
       setBypass(current.draft.bypass.join("\n"));
       setScript(null);
       setEditingScript((open) => open || Boolean(current.draft.script));
-      setPreview("");
+      setPreview(null);
       setNeedsRead(false);
     });
   };
   function downloadPreview() {
-    download("hoprism.pac", preview, "application/x-ns-proxy-autoconfig");
+    if (preview) download("hoprism.pac", preview.text, "application/x-ns-proxy-autoconfig");
   }
   return (
     <FormDialogContent
@@ -340,14 +344,14 @@ function ProxyPACForm({
           </div>
         </Disclosure>
         {preview && (
-          <>
-            <CopyValue label={t("cfg.pacPreviewScriptLabel")} text={preview} multiline />
+          <div ref={previewBox} className="stack scroll-my-2">
+            <CopyValue label={t("cfg.pacPreviewScriptLabel")} text={preview.text} multiline />
             <div className="tools flush">
               <Button variant="outline" size="sm" disabled={busy} onClick={downloadPreview}>
                 {t("cfg.pacDownloadPreview")}
               </Button>
             </div>
-          </>
+          </div>
         )}
         <Issue error={error} />
         {needsRead && (

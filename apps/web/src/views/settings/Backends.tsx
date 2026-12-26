@@ -42,7 +42,12 @@ function ControllerDialog({
 }) {
   const { t } = useI18n();
   return (
-    <DialogFrame open onClose={writing ? undefined : close} showCloseButton={!writing}>
+    <DialogFrame
+      open
+      height="tall"
+      onClose={writing ? undefined : close}
+      showCloseButton={!writing}
+    >
       <DialogHeader>
         <DialogTitle>{title}</DialogTitle>
         <DialogDescription>{t("cfg.backendDialogDesc")}</DialogDescription>
@@ -112,7 +117,7 @@ function controllerPreview(kind?: string): DialogRequest["preview"] {
         <ControllerPreview title={title} kind={kind} error={error} retry={retry} />
       </DialogBody>
       {!error && (
-        <DialogFooter aria-hidden="true">
+        <DialogFooter aria-hidden="true" className="pt-1">
           <ButtonSkeleton width={88} />
           <ButtonSkeleton width={88} />
         </DialogFooter>

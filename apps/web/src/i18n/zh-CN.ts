@@ -454,6 +454,8 @@ export const zhCN = {
   "profiles.title": "订阅",
   "profiles.loadingWorkspace": "正在加载工作区…",
   "baseline.savedNotice": "启动配置已保存，未下发内核",
+  "baseline.refreshFailed":
+    "启动配置已保存，暂时无法确认最新状态。重试只会重新读取状态，再继续原操作。",
   "baseline.tooLarge": "启动配置超过 8 MiB",
   "baseline.readError": "无法读取所选文件",
   "baseline.clipboardEmpty": "剪贴板中没有可用的 YAML 内容",
@@ -462,8 +464,10 @@ export const zhCN = {
   "baseline.titleInitial": "登记启动配置",
   "baseline.titleUpdate": "更新启动基线",
   "baseline.saveAction": "保存启动配置",
+  "baseline.saveAndActivate": "保存并启用",
+  "baseline.saveAndPreview": "保存并预览",
   "baseline.descInitial":
-    "极简空内核会在首次启用订阅时自动登记基线。若当前 Mihomo 已手写自定义策略组或配置，请在此提供启动 config.yaml 原文；面板仅用于基线校验与导出，不会改写运行中的内核。",
+    "请提供当前 Mihomo 启动时使用的 config.yaml。面板会核对并加密保存副本，以便启用订阅时保留端口和控制器设置。",
   "baseline.descUpdate":
     "核对目标实例当前正在运行的启动 config.yaml 并更新基线。保存只更新面板记录，不会向内核写入配置。",
   "baseline.chooseFile": "选择文件",

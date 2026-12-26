@@ -73,6 +73,64 @@ test("theme, picker, disclosure focus, in-panel validation and cancel without a 
   });
 });
 
+test("subscription paste without the Clipboard API keeps the selected proxy", async ({
+  page,
+  lab,
+  isMobile,
+}) => {
+  await page.addInitScript(() =>
+    Object.defineProperty(navigator, "clipboard", { value: undefined }),
+  );
+  await openPage(page, lab, "/profile");
+  const input = page.getByLabel("订阅文件链接");
+  const proxy = page.getByRole("checkbox", { name: "走代理" });
+  await expect(input).toHaveAttribute("placeholder", isMobile ? /长按粘贴/ : /V 粘贴/);
+  await expect(page.getByRole("button", { name: "粘贴", exact: true })).toHaveCount(0);
+  await proxy.click();
+  await proxy.evaluate((button) => {
+    const clipboardData = new DataTransfer();
+    clipboardData.setData("text/plain", " https://example.com/subscription\n");
+    button.dispatchEvent(new ClipboardEvent("paste", { bubbles: true, clipboardData }));
+  });
+  await expect(input).toBeFocused();
+  await expect(input).toHaveValue("https://example.com/subscription");
+  await expect(proxy).toBeChecked();
+  await expect(page.getByRole("button", { name: "导入", exact: true })).toBeEnabled();
+  await page.getByRole("button", { name: "清除", exact: true }).click();
+  await expect(input).toBeFocused();
+  await expect(input).toHaveValue("");
+  await expect(page.getByRole("alert")).toHaveCount(0);
+});
+
+test("subscription paste reads only on click and falls back to native input on denial", async ({
+  page,
+  lab,
+}) => {
+  await page.addInitScript(() => {
+    let reads = 0;
+    Object.defineProperty(navigator, "clipboard", {
+      value: {
+        async readText() {
+          if (++reads === 1) return "  https://example.com/feed\n";
+          throw new DOMException("Denied", "NotAllowedError");
+        },
+      },
+    });
+  });
+  await openPage(page, lab, "/profile");
+  const input = page.getByLabel("订阅文件链接");
+  const paste = page.getByRole("button", { name: "粘贴", exact: true });
+  await paste.click();
+  await expect(input).toHaveValue("https://example.com/feed");
+  await page.getByRole("button", { name: "清除", exact: true }).click();
+  await paste.click();
+  await expect(paste).toHaveCount(0);
+  await expect(input).toBeFocused();
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  await page.keyboard.insertText("https://example.com/manual");
+  await expect(input).toHaveValue("https://example.com/manual");
+});
+
 test.describe("group editor", () => {
   test.use({ realEngine: true });
   test.skip(!process.env.MIHOMO_BIN, "Requires an isolated managed core");

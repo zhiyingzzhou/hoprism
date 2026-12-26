@@ -1,17 +1,13 @@
 import { ArrowUpCircle } from "lucide-react";
-import { lazy, useState } from "react";
-import { PageLoader } from "@/components/PageLoader";
+import { useState } from "react";
 import { Tag } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { useI18n } from "@/i18n";
 import { usePermissions } from "@/lib/permissions";
 import { useSystemInfo } from "@/lib/queries/settings";
 import { useSystemUpdate, useSystemUpdateStatus } from "@/lib/queries/system-update";
+import { SystemUpdateDialog } from "@/views/settings/dialogs";
 import { isRestartPending } from "@/views/settings/system-update-helpers";
-
-const SystemUpdateDialog = lazy(() =>
-  import("@/views/settings/SystemUpdateDialog").then((m) => ({ default: m.SystemUpdateDialog })),
-);
 
 export function SystemUpdateTrigger({ compact }: { compact: boolean }) {
   const { t } = useI18n();
@@ -89,11 +85,7 @@ export function SystemUpdateTrigger({ compact }: { compact: boolean }) {
           )}
         </Button>
       </div>
-      {open && isAdmin && (
-        <PageLoader fallback={null}>
-          <SystemUpdateDialog close={() => setOpen(false)} />
-        </PageLoader>
-      )}
+      {open && isAdmin && <SystemUpdateDialog close={() => setOpen(false)} />}
     </>
   );
 }

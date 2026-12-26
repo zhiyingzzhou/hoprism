@@ -1,0 +1,40 @@
+@layer properties, theme, base, components, app, utilities;
+
+@layer app {
+  .proxy-provider-title,
+  .proxy-provider-line,
+  .proxy-provider-meta,
+  .proxy-provider-usage {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+  }
+  .proxy-provider-title,
+  .proxy-provider-usage {
+    justify-content: space-between;
+  }
+  .proxy-provider {
+    background: var(--card);
+    border-radius: var(--radius-2xl);
+    padding: 16px;
+    margin-bottom: 12px;
+    box-shadow: var(--shadow-card);
+  }
+  .proxy-provider-body {
+    flex: 1;
+    min-width: 0;
+  }
+  .proxy-provider-meta {
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+  .proxy-provider-meta small {
+    margin-left: auto;
+    color: var(--muted-foreground);
+  }
+  .proxy-provider-usage {
+    font-size: 12px;
+    color: var(--muted-foreground);
+    margin: 6px 0;
+  }
+}

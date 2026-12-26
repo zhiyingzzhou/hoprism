@@ -29,6 +29,100 @@ async function menu(page, name, action, mobile, touchName = name) {
   await page.getByRole("menuitem", { name: action, exact: true }).click();
 }
 
+test.describe("on-demand startup config", () => {
+  test.use({ freshWorkspace: true });
+
+  test.beforeEach(async ({ page, lab }) => {
+    const { url, secret } = lab.setup;
+    const response = await page.request.post(`${lab.origin}/api/backends`, {
+      data: { name: "Custom", kind: "mihomo", url, secret },
+    });
+    expect(response.status()).toBe(204);
+    const [backend] = await read(page, lab, "/api/backends");
+    lab.sourceHeaders["X-Hoprism-Source"] = backend.sourceVersion;
+    await create(page, lab, "candidate");
+    await openPage(page, lab, "/profile");
+  });
+
+  test("saving during preview never activates until explicitly confirmed", async ({
+    page,
+    lab,
+  }, info) => {
+    const preview = () => menu(page, "candidate", "预览发布变更", info.project.name === "mobile");
+    const confirm = button(page, "确认发布到内核");
+    await button(page, "candidate").click();
+    await expect(button(page, "保存并启用")).toBeDisabled();
+    await button(page, "取消").click();
+
+    let dialogsWhileChecking;
+    await page.route(
+      "**/state/preview*",
+      async (route) => {
+        dialogsWhileChecking = await page.getByRole("dialog").count();
+        await route.continue();
+      },
+      { times: 1 },
+    );
+    const writes = [];
+    page.on("request", (req) => {
+      if (req.method() === "PUT") writes.push(new URL(req.url()).pathname);
+    });
+    await preview();
+    await page.getByLabel("启动配置 YAML（config.yaml）").fill(lab.setup.bootDocument);
+    expect(dialogsWhileChecking).toBe(0);
+    await button(page, "保存并预览").click();
+    await expect(confirm).toBeEnabled();
+    await button(page, "取消").click();
+    expect(writes).toEqual([`${instance}/baseline`]);
+    expect((await read(page, lab, statePath)).profile).toBe("");
+    expect((await lab.engine("/rules")).rules[0].proxy).toBe("LAB");
+
+    await preview();
+    await confirm.click();
+    await expect(button(page, "candidate")).toHaveAttribute("aria-pressed", "true");
+    expect(writes).toEqual([`${instance}/baseline`, statePath]);
+    expect((await lab.engine("/rules")).rules[0].payload).toBe("candidate.example");
+  });
+
+  test("explicit activation resumes after registration", async ({ page, lab }) => {
+    await button(page, "candidate").click();
+    await page.getByLabel("启动配置 YAML（config.yaml）").fill(lab.setup.bootDocument);
+    await button(page, "保存并启用").click();
+    await expect(button(page, "candidate")).toHaveAttribute("aria-pressed", "true");
+    expect((await lab.engine("/rules")).rules[0].payload).toBe("candidate.example");
+  });
+
+  for (const action of ["预览", "启用"]) {
+    test(`retry after a failed state read resumes ${action} without saving twice`, async ({
+      page,
+      lab,
+    }, info) => {
+      if (action === "预览")
+        await menu(page, "candidate", "预览发布变更", info.project.name === "mobile");
+      else await button(page, "candidate").click();
+      await page.getByLabel("启动配置 YAML（config.yaml）").fill(lab.setup.bootDocument);
+      const writes = [];
+      page.on("request", (req) => {
+        if (req.method() === "PUT") writes.push(new URL(req.url()).pathname);
+      });
+      await page.route("**/primary/state", (route) => route.fulfill({ status: 503 }), { times: 1 });
+      await button(page, `保存并${action}`).click();
+      const dialog = page.getByRole("dialog");
+      await expect(dialog).toContainText("启动配置已保存");
+      expect(writes).toEqual([`${instance}/baseline`]);
+      await dialog.getByRole("button", { name: "重试", exact: true }).click();
+      if (action === "预览") {
+        await expect(button(page, "确认发布到内核")).toBeEnabled();
+        expect(writes).toEqual([`${instance}/baseline`]);
+        expect((await read(page, lab, statePath)).profile).toBe("");
+      } else {
+        await expect(button(page, "candidate")).toHaveAttribute("aria-pressed", "true");
+        expect(writes).toEqual([`${instance}/baseline`, statePath]);
+      }
+    });
+  }
+});
+
 test("deletion cannot switch the active core or remove its active profile", async ({
   page,
   lab,
@@ -308,7 +402,7 @@ test("open and edit stay in this tab for subscription, Merge and Script", async 
     script = await read(page, lab, scriptPath);
   await menu(page, "全局扩展脚本", "编辑文件", mobile, "Script");
   await expect(modal).toHaveAccessibleName("全局扩展脚本");
-  await expect(modal.getByRole("note")).toContainText("对所有订阅生效");
+  await expect(modal.getByRole("note")).toContainText("对面板发布的所有订阅生效");
   await expect(button(modal, "重置为默认值")).toBeVisible();
   await expect(lines).toContainText("main");
   await button(modal, "取消").click();

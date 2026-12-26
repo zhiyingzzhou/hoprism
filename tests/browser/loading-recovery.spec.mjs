@@ -1,6 +1,6 @@
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
-import { evidence, expect, test } from "./fixture.mjs";
+import { evidence, expect, test, useBootstrapFallback } from "./fixture.mjs";
 
 const discoveryPath = "**/api/backends";
 const logsChunk = /\/assets\/Logs-[\w-]+\.js$/;
@@ -49,6 +49,7 @@ for (const skin of ["flow", "classic"]) {
         page,
         lab,
       }, info) => {
+        await useBootstrapFallback(page);
         const initialRead = Promise.withResolvers(),
           retryRead = Promise.withResolvers();
         const path = "/rules";

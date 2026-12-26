@@ -491,13 +491,32 @@ test("smart settings home edits the reported controller fields and the runtime p
   await expect(page.getByRole("combobox", { name: "日志等级" })).toHaveText("Warn");
   const mixed = page.getByRole("spinbutton", { name: "混合代理端口" });
   await expect(mixed).toHaveValue("7890");
-  await expect(page.getByRole("spinbutton", { name: "SOCKS 代理端口" })).toHaveValue("0");
-  await expect(page.getByRole("spinbutton", { name: "HTTP(S) 代理端口" })).toHaveValue("0");
+  const socks = page.getByRole("spinbutton", { name: "SOCKS 代理端口" });
+  const http = page.getByRole("spinbutton", { name: "HTTP(S) 代理端口" });
+  const apply = page.getByRole("button", { name: "应用端口" });
+  for (const field of [socks, http]) {
+    await expect(field).toHaveValue("");
+    await expect(field).toHaveAttribute("placeholder", "未启用");
+  }
+  await socks.fill("7890");
+  await expect(page.getByText("端口与混合代理端口重复。")).toBeVisible();
+  await expect(apply).toBeDisabled();
+  await socks.fill("");
+  await expect(apply).toBeDisabled();
+  await mixed.fill("65536");
+  await expect(apply).toBeDisabled();
   await mixed.fill("7893");
-  await page.getByRole("button", { name: "应用端口" }).click();
+  await apply.click();
   await expect.poll(() => engine.requests.get("PATCH /configs")).toBe(4);
   await page.reload();
   await expect(mixed).toHaveValue("7893");
+  await mixed.fill("");
+  await expect(apply).toBeEnabled();
+  await apply.click();
+  await expect.poll(() => engine.requests.get("PATCH /configs")).toBe(5);
+  await page.reload();
+  await expect(mixed).toHaveValue("");
+  await expect(apply).toBeDisabled();
   expect(lab.replay.requests.get("PATCH /configs") ?? 0).toBe(0);
 });
 

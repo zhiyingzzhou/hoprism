@@ -4,7 +4,6 @@ import { QRCodeSVG } from "qrcode.react";
 import { Suspense, useEffect, useRef, useState } from "react";
 import { Issue } from "@/components/panel/Empty";
 import { Button, IconBtn } from "@/components/ui/Button";
-import { DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/Dialog";
 import { Notice } from "@/components/ui/Notice";
 import { useI18n } from "@/i18n";
 import { ConfigEditor } from "@/views/ConfigEditor";
@@ -12,7 +11,7 @@ import { tr } from "../i18n/messages.ts";
 import type { EditorLanguage } from "./ConfigCode";
 import { EditorSkeleton } from "./EditorSkeleton";
 import { useProfileDialog } from "./ProfileDialog";
-import { DocumentFrame, EnhanceHint, type EnhanceStage } from "./ProfileDialogSkeleton";
+import { DocumentFrame, EnhanceHint, type EnhanceStage, QrFrame } from "./ProfileDialogSkeleton";
 export type EditorSpec = {
   title: string;
   initial: string;
@@ -139,21 +138,15 @@ export function ProfileEditor({
   if (spec.qr) {
     const qrTooLong = !spec.initial || new TextEncoder().encode(spec.initial).length > 2000;
     return (
-      <>
-        <DialogHeader>
-          <DialogTitle>{spec.title}</DialogTitle>
-          <DialogDescription className="sr-only">{t("editor.scanQr")}</DialogDescription>
-        </DialogHeader>
-        <div className="pb-2">
-          {qrTooLong ? (
-            <Notice tone="warning">{t("profileView.qrUnavailable")}</Notice>
-          ) : (
-            <div className="flex justify-center rounded-xl bg-qr-surface p-4 [&_svg]:h-auto [&_svg]:max-w-full">
-              <QRCodeSVG value={spec.initial} size={256} level="M" title={spec.title} />
-            </div>
-          )}
-        </div>
-      </>
+      <QrFrame title={spec.title} close={close}>
+        {qrTooLong ? (
+          <Notice tone="warning">{t("profileView.qrUnavailable")}</Notice>
+        ) : (
+          <div className="size-full rounded-xl bg-qr-surface p-4 [&_svg]:size-full">
+            <QRCodeSVG value={spec.initial} size={256} level="M" title={spec.title} />
+          </div>
+        )}
+      </QrFrame>
     );
   }
 

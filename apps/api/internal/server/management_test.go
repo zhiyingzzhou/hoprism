@@ -55,6 +55,9 @@ func TestDirectPanelAndControllerCredentialVisibility(test *testing.T) {
 	if body := request("POST", "/backends/primary/core", `{"op":"config"}`, "", 200); strings.Contains(body, "redacted") || !strings.Contains(body, `"mode":"rule"`) || !strings.Contains(body, `"bind-address":"*"`) {
 		test.Fatal("bad runtime config projection")
 	}
+	if body := request("GET", "/backends/primary/runtime-profile", "", "", 200); strings.Contains(body, "redacted") || !strings.Contains(body, `"runtime":{`) || !strings.Contains(body, `"tun":{"enable":true}`) {
+		test.Fatal("unregistered profile must only expose public runtime settings")
+	}
 	request("POST", "/backends/primary/core", `{"op":"patch","body":{"bind-address":"*"}}`, "", 400)
 	request("POST", "/backends", `{"kind":"mihomo","url":"http://test.invalid:9090","name":"test","secret":"redacted-credential"}`, "", 204)
 	var items []Backend

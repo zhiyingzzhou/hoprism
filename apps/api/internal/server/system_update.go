@@ -6,10 +6,13 @@ import (
 	"errors"
 	"maps"
 	"net/http"
+	"net/url"
 	"strings"
 	"sync"
+	"time"
 
 	"hoprism/internal/contract"
+	"hoprism/internal/coreclient"
 	"hoprism/internal/platform/problem"
 	"hoprism/internal/systemupdate"
 )
@@ -34,10 +37,30 @@ func (rc *restartController) trigger() {
 	}
 }
 
+// Only the deployment's own controller may relay a panel-wide release check.
+// Selecting a different backend in the UI must never change that trust boundary.
+func (s *Server) updateCheckProxy(ctx context.Context) *url.URL {
+	ep, err := s.streamEndpoint("primary", nil)
+	if err != nil || (ep.Kind != "mihomo" && ep.Kind != "smart") ||
+		ep.URL != normalizedURL(s.cfg.SuggestedURL) {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	proxy, err := coreclient.CoreProxy(ctx, ep)
+	if err != nil {
+		return nil
+	}
+	return proxy
+}
+
 // CheckSystemUpdate inspects current build metadata, self-update capability, and latest GitHub Release.
 func (s *Server) CheckSystemUpdate(w http.ResponseWriter, r *http.Request, params contract.CheckSystemUpdateParams) {
 	force := params.Force != nil && *params.Force
 	info, err := s.updater.CheckVersion(r.Context(), force)
+	if errors.Is(err, context.Canceled) {
+		return
+	}
 	if err != nil {
 		problem.WriteLocalizedError(w, r, http.StatusInternalServerError, "检查面板版本更新失败", "Failed to check panel updates.", err)
 		return

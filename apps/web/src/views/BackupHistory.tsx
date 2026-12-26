@@ -96,6 +96,7 @@ export default function BackupHistory({
 
   return (
     <ModalDialog
+      height="tall"
       open
       title={t("backup.historyTitle")}
       disableOk
@@ -103,7 +104,6 @@ export default function BackupHistory({
       loading={action.isPending}
       onCancel={close}
       onClose={() => !action.isPending && close()}
-      contentClassName="min-h-80"
     >
       <div className="grid gap-4">
         <div className="flex items-center justify-between gap-2">

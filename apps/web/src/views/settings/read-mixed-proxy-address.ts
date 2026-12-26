@@ -4,13 +4,13 @@ import { copyText } from "@/lib/clipboard";
 import { core } from "@/lib/queries/core";
 import { mixedProxyAddress, type ProxyShell, proxyEnv } from "./proxy-access";
 
-export async function readMixedProxyAddress(backend: Backend, signal: AbortSignal) {
+export async function readProxyListeners(backend: Backend, signal: AbortSignal) {
   const [config, binding] = await Promise.all([
     core<Record<string, unknown>>(backend, "config", {}, signal),
     value(api.GET("/backends/{backend}", { ...sourceRequest(backend), signal })),
   ]);
   signal.throwIfAborted();
-  return mixedProxyAddress(config, binding, window.location.hostname);
+  return [config, binding, window.location.hostname] as const;
 }
 
 // Preserves Safari/WebKit user activation by passing a Promise<Blob> to ClipboardItem
@@ -25,7 +25,9 @@ export async function copyProxyEnvironment(
   if (!clipboard && window.isSecureContext) {
     throw new Error(messages.unavailable);
   }
-  const text = readMixedProxyAddress(backend, signal).then((address) => proxyEnv(shell, address));
+  const text = readProxyListeners(backend, signal).then((args) =>
+    proxyEnv(shell, mixedProxyAddress(...args)),
+  );
   if (clipboard?.write && typeof ClipboardItem !== "undefined") {
     const data = text.then((command) => new Blob([command], { type: "text/plain" }));
     const written = (async () => clipboard.write([new ClipboardItem({ "text/plain": data })]))();

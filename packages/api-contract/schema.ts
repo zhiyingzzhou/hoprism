@@ -1972,6 +1972,7 @@ export interface components {
             name: string;
             vehicleType?: string;
             behavior?: string;
+            testUrl?: string;
             type?: string;
             updatedAt?: string;
             proxies?: components["schemas"]["ProxyNode"][];
@@ -4708,13 +4709,17 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Verified native subscription sections and public runtime settings. May include outbound and provider credentials. Host authentication and controller secrets are excluded. */
+            /** @description Verified YAML may contain outbound and provider credentials. Without a registered or published document only public runtime settings are returned. */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": string;
+                    "application/json": string | {
+                        runtime: {
+                            [key: string]: unknown;
+                        };
+                    };
                 };
             };
             default: components["responses"]["Error"];

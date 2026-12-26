@@ -304,7 +304,7 @@ export function GroupHeader({
   return (
     <div className="proxy-header-wrap">
       <div
-        className="proxy-header"
+        className="proxy-header [&_button:disabled]:pointer-events-auto [&_button:disabled]:cursor-not-allowed"
         data-proxy-header={group.name}
         data-tools-side={left ? "left" : "right"}
         data-open={head.open || undefined}

@@ -56,7 +56,7 @@ export default function RuleProviders({
       onClose={close}
       contentRef={pull}
       aria-describedby={undefined}
-      className="max-h-[min(88dvh,46rem)]"
+      height="workspace"
     >
       <DialogHeader className="flex-row items-center gap-2 text-start">
         <DialogTitle className="min-w-0 flex-1">{t("rules.providersTitle")}</DialogTitle>
@@ -73,20 +73,20 @@ export default function RuleProviders({
           </Button>
         )}
       </DialogHeader>
+      {filter !== null && (
+        <SearchInput
+          wrapperClassName="shrink-0"
+          autoFocus
+          aria-label={t("rules.filterProviders")}
+          placeholder={t("rules.filterProvidersPlaceholder")}
+          value={filter}
+          onChangeText={setFilter}
+        />
+      )}
       <DialogBody
         className="gap-0 py-1"
         viewportProps={{ role: "region", "aria-label": t("rules.providersList") }}
       >
-        {filter !== null && (
-          <SearchInput
-            wrapperClassName="mb-3"
-            autoFocus
-            aria-label={t("rules.filterProviders")}
-            placeholder={t("rules.filterProvidersPlaceholder")}
-            value={filter}
-            onChangeText={setFilter}
-          />
-        )}
         <ul className="grid content-start gap-2">
           {matches.map(([name, item]) => (
             <li

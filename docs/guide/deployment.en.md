@@ -79,6 +79,10 @@ To enable one-click update & restart in the UI, add `HOPRISM_SELF_UPDATE_ENABLED
 | Linux host (`127.0.0.1:9090`) | `http://127.0.0.1:9090` | Use `--network host` and `-e HOPRISM_LISTEN=127.0.0.1:9280` |
 | macOS / Windows host or LAN | `http://host.docker.internal:9090` | Bind the core controller to a non-loopback address with a strong secret |
 
+After connecting an existing Mihomo instance, open **Profiles** to see the proxy providers loaded by the controller. No import or config mount is needed. **Selected source** identifies the provider of the node selected in the home dashboard’s proxy group. **Reload file** reads a local file on the core. **Update subscription** fetches an HTTP provider from its remote source. When the controller provides no quota data, Hoprism can show traffic and expiry labels from node names. These labels may be outdated and are never used to calculate a percentage.
+
+Hoprism stores imported and locally created profiles separately. Global overrides and scripts take effect when you publish a profile. After publication, **Profiles** shows the active profile. You can still inspect its providers under **Proxies → Proxy Providers**.
+
 ### Bundled Hoprism + Mihomo (`deploy/docker-compose.mihomo.yml`)
 
 ```sh

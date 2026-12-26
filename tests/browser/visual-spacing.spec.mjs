@@ -314,6 +314,7 @@ for (const skin of ["flow", "classic"]) {
               outerOutlineColor: outer.outlineColor,
               outerOutlineStyle: outer.outlineStyle,
               outerShadow: outer.boxShadow,
+              outerGap: outer.columnGap,
               outerRadius: Number.parseFloat(outer.borderTopLeftRadius),
             };
           });
@@ -326,9 +327,21 @@ for (const skin of ["flow", "classic"]) {
         await capture(info, skin, theme, "profiles", { resting, focused });
         for (const style of [resting, focused]) {
           expect(style).toMatchObject({ inner: transparent, innerImage: "none", border: "0px" });
+          expect(style).toMatchObject({ outerShadow: "none", outerGap: "4px" });
           expect(style.outer).not.toBe(transparent);
           expect(style.outerRadius).toBeGreaterThan(0);
         }
+        await expect(submit).toHaveCSS("box-shadow", "none");
+        const proxy = page.locator(".profile-import-field label").filter({ hasText: "走代理" });
+        await expect(proxy).toHaveCSS("background-color", transparent);
+        if (info.project.name === "desktop") {
+          await proxy.hover();
+          await expect(proxy).toHaveCSS("background-color", transparent);
+        }
+        await proxy.click();
+        await expect(proxy.getByRole("checkbox")).toBeChecked();
+        await expect(proxy).toHaveCSS("background-color", transparent);
+        await expect(proxy).toHaveCSS("box-shadow", "none");
         expect(resting.outerOutlineStyle).toBe("none");
         expect(focused.outerOutlineStyle).toBe("solid");
         expect(parseFloat(focused.outerOutline)).toBeGreaterThan(0);

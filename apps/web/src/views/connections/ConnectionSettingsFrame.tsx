@@ -108,6 +108,7 @@ export function ConnectionSettingsFrame({
   }
   return (
     <ModalDialog
+      height="workspace"
       open
       compact={!layout.cards}
       title={layout.cards ? t("conn.cardSettings") : t("conn.columnSettings")}

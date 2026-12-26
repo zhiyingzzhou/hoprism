@@ -6,7 +6,7 @@ import { Issue } from "@/components/panel/Empty";
 import { Tag } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Checkbox } from "@/components/ui/Checkbox";
-import { ModalDialog } from "@/components/ui/Dialog";
+import { FormDialogContent } from "@/components/ui/Dialog";
 import { Notice } from "@/components/ui/Notice";
 import { ScrollArea } from "@/components/ui/ScrollArea";
 import { useI18n } from "@/i18n";
@@ -291,15 +291,12 @@ export default function ClashCoreDialog({ close }: { close: () => void }) {
   }
 
   return (
-    <ModalDialog
-      open
-      compact
+    <FormDialogContent
       title={t("cfg.labelClashCore")}
       disableOk
       cancelBtn={t("common.close")}
       loading={busy !== null}
       onCancel={() => !busy && close()}
-      onClose={() => !busy && close()}
       titleActions={
         <>
           <Button
@@ -486,6 +483,6 @@ export default function ClashCoreDialog({ close }: { close: () => void }) {
           {t("cfg.coreUpgradeFooterNote")}
         </p>
       </div>
-    </ModalDialog>
+    </FormDialogContent>
   );
 }

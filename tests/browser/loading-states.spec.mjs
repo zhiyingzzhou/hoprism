@@ -1,10 +1,11 @@
-import { evidence, expect, openPage, test } from "./fixture.mjs";
+import { evidence, expect, openPage, test, useBootstrapFallback } from "./fixture.mjs";
 
 for (const compact of [false, true])
   test(`cold HTML, discovery and mounted page share the ${compact ? "saved compact" : "default"} frame`, async ({
     page,
     lab,
   }, info) => {
+    await useBootstrapFallback(page);
     const script = Promise.withResolvers(),
       discovery = Promise.withResolvers(),
       preferences = Promise.withResolvers();
@@ -168,6 +169,7 @@ test.describe("first-connect gate skeleton", () => {
     page,
     lab,
   }, info) => {
+    await useBootstrapFallback(page);
     const script = Promise.withResolvers(),
       session = Promise.withResolvers(),
       discovery = Promise.withResolvers(),

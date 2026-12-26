@@ -10,13 +10,13 @@ import { ApiError } from "@/lib/api";
 import { isAdminUser } from "@/lib/permissions";
 import { startPage } from "@/lib/preferences";
 import { logoutPanel } from "@/lib/queries/settings";
+import { PanelSnapshots } from "@/views/settings/dialogs";
 import { BootShell } from "./BootShell";
 import type { BootSurface } from "./boot-surface";
 import { GateFrame } from "./GateFrame";
 import { FirstConnectFormSkeleton, LoginGateSkeleton, SetupGateSkeleton } from "./GateSkeletons";
 import type { useConsoleController } from "./useConsoleController";
 
-const PanelSnapshots = lazy(() => import("@/views/PanelSnapshots"));
 const ControllerForm = lazy(() =>
   import("@/views/ControllerForm").then((mod) => ({ default: mod.ControllerForm })),
 );
@@ -174,11 +174,7 @@ export function renderConsoleGateway(ctrl: Controller) {
             />
           </PageLoader>
         </GateFrame>
-        {restoreOpen && (
-          <PageLoader fallback={null}>
-            <PanelSnapshots mode="restore" close={() => setRestoreOpen(false)} />
-          </PageLoader>
-        )}
+        {restoreOpen && <PanelSnapshots mode="restore" close={() => setRestoreOpen(false)} />}
       </>
     );
   }

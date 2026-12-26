@@ -1,9 +1,9 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { RefreshCw, Settings } from "lucide-react";
-import { lazy, useId, useState } from "react";
+import { useId, useState } from "react";
 import { useConfirmation } from "@/components/Confirmation";
+import { lazyDialog } from "@/components/LazyDialog";
 import { LoadingSkeleton, SkeletonBlock } from "@/components/LoadingSkeleton";
-import { PageLoader } from "@/components/PageLoader";
 import { SettingAction } from "@/components/settings/SettingComp";
 import { IconBtn } from "@/components/ui/Button";
 import { Switch } from "@/components/ui/Switch";
@@ -21,7 +21,11 @@ import {
 } from "@/lib/tun-control";
 import { HomeTunShape, TunControlFrame } from "./TunControlFrame";
 
-const TunSettingsDialog = lazy(() => import("./settings/TunSettingsDialog"));
+const TunSettingsDialog = lazyDialog(() => import("@/views/settings/TunSettingsDialog"), {
+  title: "tun.mode",
+  height: "workspace",
+  showCloseButton: false,
+});
 
 export default function TunControl({ home = false }: { home?: boolean }) {
   const { language, t } = useI18n();
@@ -114,9 +118,7 @@ export default function TunControl({ home = false }: { home?: boolean }) {
         )}
       </TunControlFrame>
       {settingsSource === sourceKey(backend) && (
-        <PageLoader fallback={null}>
-          <TunSettingsDialog backend={backend} close={() => openSettings(null)} />
-        </PageLoader>
+        <TunSettingsDialog backend={backend} close={() => openSettings(null)} />
       )}
     </>
   );
