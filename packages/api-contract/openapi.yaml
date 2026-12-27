@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Hoprism
-  version: 0.1.0
+  version: 0.1.1
   description: "Retain the X-Hoprism-Generation response header from GET /backends or /workspace and send it on mutations. A full panel restore changes this token and every backend sourceVersion. A stale token fails with 409; unversioned global writes after restore fail with 428. Backend library mutations also require X-Hoprism-Source from the selected backend."
 servers: [{ url: /api }]
 paths:

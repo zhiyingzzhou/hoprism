@@ -1,11 +1,11 @@
 # Hoprism Documentation / 文档
 
-- **English**: [Deployment Guide](guide/deployment.en.md) · [Release Notes (v0.1.0)](release-notes/v0.1.0-en.md) · [Contributing](../CONTRIBUTING.md) · [Third-Party Licenses](THIRD-PARTY.md) · [Security Policy](../SECURITY.md)
+- **English**: [Deployment Guide](guide/deployment.en.md) · [Release Notes (v0.1.1)](release-notes/v0.1.1-en.md) · [Contributing](../CONTRIBUTING.md) · [Third-Party Licenses](THIRD-PARTY.md) · [Security Policy](../SECURITY.md)
 
 ## 安装与使用（中文）
 
 - [部署、反向代理、认证与备份](guide/deployment.md)：Docker Compose、宿主机/伴生 Mihomo 接入、Caddy/Nginx 反代配置、登录认证、完整备份与升级
-- [版本发布说明（v0.1.0）](release-notes/v0.1.0-zh.md)：当前版本变化与升级说明
+- [版本发布说明（v0.1.1）](release-notes/v0.1.1-zh.md)：当前版本变化与升级说明
 - [订阅导入、覆写与 DNS](guide/subscriptions.md)：订阅导入与安全校验、QuickJS 扩展脚本、Verge 备份迁移与 DNS 覆写
 - [TUN 虚拟网卡](guide/tun.md)：开启 TUN 模式、Docker 权限配置与参数修改
 - [dae 原生接入](guide/dae.md)：连接 dae 控制接口、支持的页面能力与断线重连

@@ -20,7 +20,7 @@ import (
 const defaultImageBinary = "/usr/local/bin/hoprism"
 
 // ImageVersion is injected at container build time via -ldflags -X main.ImageVersion.
-var ImageVersion = "v0.1.0"
+var ImageVersion = "v0.1.1"
 
 func main() {
 	log.SetFlags(0)

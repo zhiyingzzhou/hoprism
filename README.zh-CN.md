@@ -150,7 +150,7 @@ curl -fsSL https://raw.githubusercontent.com/zhiyingzzhou/hoprism/main/deploy/do
 docker compose up -d
 ```
 
-打开 `http://<服务器IP>:9280` 或本机 `http://127.0.0.1:9280`，创建管理员账号后填入控制器地址。如需锁定版本或从 GHCR 拉取，在 `.env` 里设置 `HOPRISM_IMAGE=zhiyingzzhou/hoprism:0.1.0` 或 `ghcr.io/zhiyingzzhou/hoprism:0.1.0`。
+打开 `http://<服务器IP>:9280` 或本机 `http://127.0.0.1:9280`，创建管理员账号后填入控制器地址。如需锁定版本或从 GHCR 拉取，在 `.env` 里设置 `HOPRISM_IMAGE=zhiyingzzhou/hoprism:0.1.1` 或 `ghcr.io/zhiyingzzhou/hoprism:0.1.1`。
 
 | 内核位置 | 控制器地址 | 备注 |
 | --- | --- | --- |
@@ -188,7 +188,7 @@ HOPRISM_AUTH_TRUSTED_PROXY_CIDRS=127.0.0.1/32,172.16.0.0/12
 - **备份**：升级前建议在「设置 → 备份设置」导出快照，或配置 WebDAV 自动备份。
 - **常用命令**：`docker compose ps`、`docker compose logs -f`、`docker compose down`
 - **进阶运维**：[`docs/guide/deployment.md`](docs/guide/deployment.md) — 涵盖 Caddy / Nginx 配置、宿主机目录 UID `65532` 权限、AES-256-GCM 凭据加密、密码重置 CLI、单文件自更新与全部环境变量。
-- **更多文档**：[`.env.example`](.env.example) · [`docs/README.md`](docs/README.md) · [`v0.1.0` 发布说明](docs/release-notes/v0.1.0-zh.md) · [`English`](docs/release-notes/v0.1.0-en.md)
+- **更多文档**：[`.env.example`](.env.example) · [`docs/README.md`](docs/README.md) · [`v0.1.1` 发布说明](docs/release-notes/v0.1.1-zh.md) · [`English`](docs/release-notes/v0.1.1-en.md)
 
 ## 致谢
 

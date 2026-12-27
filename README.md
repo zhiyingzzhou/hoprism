@@ -150,7 +150,7 @@ curl -fsSL https://raw.githubusercontent.com/zhiyingzzhou/hoprism/main/deploy/do
 docker compose up -d
 ```
 
-Open `http://<server-ip>:9280` (or `http://127.0.0.1:9280` locally), create an admin account, and enter your controller URL. To pin a release tag or pull from GHCR, set `HOPRISM_IMAGE=zhiyingzzhou/hoprism:0.1.0` or `ghcr.io/zhiyingzzhou/hoprism:0.1.0` in `.env`.
+Open `http://<server-ip>:9280` (or `http://127.0.0.1:9280` locally), create an admin account, and enter your controller URL. To pin a release tag or pull from GHCR, set `HOPRISM_IMAGE=zhiyingzzhou/hoprism:0.1.1` or `ghcr.io/zhiyingzzhou/hoprism:0.1.1` in `.env`.
 
 | Where is your core running? | Controller URL | Notes |
 | --- | --- | --- |
@@ -188,7 +188,7 @@ HOPRISM_AUTH_TRUSTED_PROXY_CIDRS=127.0.0.1/32,172.16.0.0/12
 - **Backups**: Export snapshots in **Settings → Backups** (or configure WebDAV auto-backup) before major upgrades.
 - **Common commands**: `docker compose ps`, `docker compose logs -f`, `docker compose down`
 - **Operations & reference**: [`docs/guide/deployment.en.md`](docs/guide/deployment.en.md) ([中文](docs/guide/deployment.md)) — Caddy/Nginx configs, UID `65532` bind mounts, encryption at rest, `reset-password` CLI, systemd, and env vars.
-- **More docs**: [`.env.example`](.env.example) · [`docs/README.md`](docs/README.md) · [`v0.1.0` Release Notes](docs/release-notes/v0.1.0-en.md) · [`中文`](docs/release-notes/v0.1.0-zh.md)
+- **More docs**: [`.env.example`](.env.example) · [`docs/README.md`](docs/README.md) · [`v0.1.1` Release Notes](docs/release-notes/v0.1.1-en.md) · [`中文`](docs/release-notes/v0.1.1-zh.md)
 
 ## Acknowledgements
 

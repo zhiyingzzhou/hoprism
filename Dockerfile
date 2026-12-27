@@ -14,7 +14,7 @@ FROM scratch AS web-dist
 COPY --from=web-build /src/apps/web/dist/ /
 
 FROM web-build AS license-files
-ARG HOPRISM_VERSION=v0.1.0
+ARG HOPRISM_VERSION=v0.1.1
 COPY tools/release.mjs tools/release.mjs
 COPY docs/THIRD-PARTY.md docs/THIRD-PARTY.md
 COPY LICENSE NOTICE ./
@@ -33,7 +33,7 @@ COPY apps/api/ ./
 FROM go-deps AS build
 ARG TARGETOS
 ARG TARGETARCH
-ARG HOPRISM_VERSION=v0.1.0
+ARG HOPRISM_VERSION=v0.1.1
 ARG HOPRISM_COMMIT=dev
 ARG HOPRISM_BUILD_TIME=
 ARG HOPRISM_BUILD_TYPE=dev
@@ -44,7 +44,7 @@ RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache
 FROM go-deps AS panel-build
 ARG TARGETOS
 ARG TARGETARCH
-ARG HOPRISM_VERSION=v0.1.0
+ARG HOPRISM_VERSION=v0.1.1
 ARG HOPRISM_COMMIT=dev
 ARG HOPRISM_BUILD_TIME=
 ARG HOPRISM_BUILD_TYPE=dev
@@ -68,7 +68,7 @@ RUN apk add --no-cache ca-certificates \
     && cp -a /etc/ssl/cert.pem /rootfs/etc/ssl/
 
 FROM scratch AS panel
-ARG HOPRISM_VERSION=v0.1.0
+ARG HOPRISM_VERSION=v0.1.1
 ARG HOPRISM_COMMIT=dev
 ARG HOPRISM_BUILD_TIME=
 LABEL org.opencontainers.image.title="Hoprism" \
